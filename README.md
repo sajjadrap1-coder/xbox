@@ -38,3 +38,9 @@ Upstream references: [BadBuilder](https://github.com/Pdawg-bytes/BadBuilder), [S
 
 ## Xbox Series X|S companion / نسخه سری ایکس و اس
 See [Series-X-S](Series-X-S/README.md) for a separate Dev Mode media helper and bilingual guide. This is a preview, not a complete automated UWP deployment.
+
+
+## Tarasheh Xbox Series Research / پژوهش نسل جدید
+See [Research](Research/README.md) for the bilingual offline-usability research plan and test matrix. Initial offline activation is not implemented or verified.
+
+بخش پژوهشی شامل برنامه آزمون کارکرد آفلاین و سازگاری نسل جدید است؛ فعال‌سازی اولیه آفلاین هنوز تأیید نشده است.
