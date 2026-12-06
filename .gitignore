@@ -1,0 +1,11 @@
+Payload/
+*.exe
+*.dll
+*.xex
+*.rom
+*.bin
+*.zip
+*.db
+*.log
+manifest.csv
+directories.txt
