@@ -1,0 +1,63 @@
+name: Xbox 360 open toolchain probe
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/xbox360-open-toolchain.yml'
+permissions:
+  contents: read
+jobs:
+  verify-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply exact V3 patch
+        run: |
+          git clone --depth 1 --branch v0.96 https://github.com/zzikozz/ppsspp-360.git "$RUNNER_TEMP/ppsspp"
+          git -C "$RUNNER_TEMP/ppsspp" apply --check "$GITHUB_WORKSPACE/Retro/ppsspp-v0.96-tarasheh-render-preview-v3.patch"
+          git -C "$RUNNER_TEMP/ppsspp" apply "$GITHUB_WORKSPACE/Retro/ppsspp-v0.96-tarasheh-render-preview-v3.patch"
+          git -C "$RUNNER_TEMP/ppsspp" diff --stat
+  toolchain-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Install public build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev curl xz-utils patch python3 cmake ninja-build git
+      - name: Checkout pinned open SDK
+        run: |
+          git clone https://github.com/xenosworks/xsdk.git "$HOME/xsdk"
+          git -C "$HOME/xsdk" checkout --detach 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-linux-x64-9e6de98f6b5d-v1
+      - name: Build compiler
+        run: |
+          cd "$HOME/xsdk"
+          if ! test -x "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++"; then
+            PREFIX="$HOME/xsdk-gcc" WORK="$HOME/xsdk-gcc-work" JOBS="$(nproc)" bash tools/toolchain/build.sh
+          fi
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" --version
+      - name: Build SDK and hello probe (NOT PPSSPP)
+        run: |
+          cd "$HOME/xsdk"
+          make -j"$(nproc)" samples SAMPLES=hello
+          python3 -c 'from pathlib import Path; p=Path("build/samples/hello/hello.xex"); assert p.read_bytes()[:4]==b"XEX2"; print(p,p.stat().st_size)'
+          sha256sum build/samples/hello/hello.xex
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xsdk-hello-probe-NOT-PPSSPP
+          path: ~/xsdk/build/samples/hello/hello.xex
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: xsdk-toolchain-build-logs
+          path: ~/xsdk-gcc-work/logs/
+          if-no-files-found: ignore
+          retention-days: 7
