@@ -9,7 +9,7 @@ struct FBO;
 enum FBOColorDepth { FBO_8888, FBO_565, FBO_4444, FBO_5551 };
 bool fbo_init(uint32_t outputWidth=1280, uint32_t outputHeight=720);
 bool fbo_shutdown();
-FBO *fbo_create(int width,int height,int num_color_textures,bool z_stencil,FBOColorDepth depth=FBO_8888);
+FBO *fbo_create(int width,int height,int num_color_textures,bool z_stencil,FBOColorDepth depth=FBO_8888,FBO *sharedDepth=nullptr);
 bool fbo_bind_as_render_target(FBO *fbo);
 bool fbo_bind_color_as_texture(FBO *fbo,int color);
 bool fbo_bind_for_read(FBO *fbo);
