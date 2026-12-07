@@ -3,6 +3,7 @@
 #include "xsdk/shader.h"
 #include "xsdk/xsc.h"
 #include <string>
+#include "spirv_uniforms.h"
 namespace DX9 {
 // One shader pair per generated GE variant and decoded vertex layout.
 // The containers remain alive until both native GPU shaders are freed.
@@ -15,8 +16,10 @@ public:
     bool bind() const;
     // Values must already be packed in HLSL register order (4 floats/register).
     bool uniform(bool pixel,const char *name,const float *values,uint32_t registers) const;
+    bool uniformBlocks(bool pixel,const std::map<std::string,std::vector<float>>& values,std::string& error) const;
     bool destroy(uint32_t timeout=1000);
 private:
+    std::vector<UniformBlock> vb_,pb_;
     XsdkXscShader vc_{},pc_{};
     XsdkShader vs_{},ps_{};
     bool ready_=false;
