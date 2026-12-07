@@ -14,6 +14,8 @@ bool fbo_bind_as_render_target(FBO *fbo);
 bool fbo_bind_color_as_texture(FBO *fbo,int color);
 bool fbo_bind_for_read(FBO *fbo);
 bool fbo_unbind();
+// Resolve the display target into a front buffer reserved by xsdk_present_begin.
+bool fbo_present_to(uint32_t address);
 bool fbo_destroy(FBO *fbo);
 void fbo_get_dimensions(FBO *fbo,int *w,int *h);
 bool fbo_resolve(FBO *fbo);
