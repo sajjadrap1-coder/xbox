@@ -1,0 +1,14 @@
+--- a/Xbox/XboxMain.cpp
++++ b/Xbox/XboxMain.cpp
+@@ -440,7 +440,10 @@
+ 	// Settings that are always fixed on Xbox, regardless of the ini:
+ 	g_Config.bEnableSound = true;
+ 	g_Config.bLowLatencyAudio = false;
+-	g_Config.iRenderingMode = 0;  // 0 = non-buffered, 1 = buffered (see Config.h)
++	// Experimental: allow buffered rendering for games that require framebuffer effects.
++	// Keep the existing fast mode as the default; do not allow untested readback modes.
++	if (g_Config.iRenderingMode != 1)
++		g_Config.iRenderingMode = 0;
+ 	g_Config.bHardwareTransform = true;
+ 	g_Config.bSoftwareSkinning = false;
+ 	g_Config.bFrameSkipUnthrottle = true;  // Fast-forward: skip 7/8 renders while unthrottled
