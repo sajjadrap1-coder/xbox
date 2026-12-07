@@ -53,6 +53,16 @@ jobs:
           PY
           "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -Wall -Wextra -Werror -DTARASHEH_XSDK -I"$HOME/xsdk/include" -c fbo.cpp -o "$GITHUB_WORKSPACE/build-diagnostics/fbo-native.o"
           file "$GITHUB_WORKSPACE/build-diagnostics/fbo-native.o"
+      - name: Connect native GE state mapping to emulator source tree
+        run: |
+          cd "$RUNNER_TEMP/ppsspp/GPU/Directx9"
+          cp "$GITHUB_WORKSPACE/Retro/xsdk-port/"{state_xsdk.h,state_xsdk.cpp} .
+          python3 - <<'PY'
+          from pathlib import Path
+          for name, inc in [('StateMappingDX9.h','state_xsdk.h'), ('StateMappingDX9.cpp','state_xsdk.cpp')]:
+              p=Path(name)
+              p.write_text('#ifdef TARASHEH_XSDK\n#include "'+inc+'"\n#else\n'+p.read_text()+'\n#endif\n')
+          PY
       - name: Cross compile actual patched emulator source files
         shell: bash
         run: |
