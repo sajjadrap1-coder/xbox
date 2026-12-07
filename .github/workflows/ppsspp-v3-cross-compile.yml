@@ -1,4 +1,4 @@
-name: PPSSPP V3 PowerPC cross-compile diagnostics
+name: PPSSPP V3 PowerPC portability build
 on:
   workflow_dispatch:
   push:
@@ -26,6 +26,8 @@ jobs:
           git -C "$RUNNER_TEMP/ppsspp" submodule update --init --recursive
           git -C "$RUNNER_TEMP/ppsspp" apply --check "$GITHUB_WORKSPACE/Retro/ppsspp-v0.96-tarasheh-render-preview-v3.patch"
           git -C "$RUNNER_TEMP/ppsspp" apply "$GITHUB_WORKSPACE/Retro/ppsspp-v0.96-tarasheh-render-preview-v3.patch"
+      - name: Apply open SDK portability edits
+        run: python3 "$GITHUB_WORKSPACE/Retro/xsdk-port/apply_portability.py" "$RUNNER_TEMP/ppsspp"
       - name: Compile host allocator regression and PowerPC object
         run: |
           mkdir -p "$GITHUB_WORKSPACE/build-diagnostics"
@@ -46,7 +48,7 @@ jobs:
           # Try real compilation and capture errors; do not mock those APIs.
           for f in $(git diff --name-only -- '*.cpp'); do
             name="${f//\//_}"
-            if "$cxx" -std=gnu++11 -O2 -D_XBOX -DPPC -DBIG_ENDIAN -DUSE_DIRECTX -DWIN32 -DNO_UNICODE -DNDEBUG -I. -ICommon -Inative -Inative/ext/glew -Iext/zlib -Iffmpeg/WindowsInclude -Iffmpeg/Windows/x86/include -I"$HOME/xsdk/include" -c "$f" -o "$out/$name.o" > "$out/$name.log" 2>&1; then
+            if "$cxx" -std=gnu++11 -O2 -DTARASHEH_XSDK -D_XBOX -DPPC -DBIG_ENDIAN -DUSE_DIRECTX -DWIN32 -DNO_UNICODE -DNDEBUG -I. -ICommon -Inative -Inative/ext/glew -Iext/zlib -Iffmpeg/WindowsInclude -Iffmpeg/Windows/x86/include -I"$HOME/xsdk/include" -c "$f" -o "$out/$name.o" > "$out/$name.log" 2>&1; then
               printf '%s\tCOMPILED\n' "$f" | tee -a "$out/results.tsv"
             else
               printf '%s\tBLOCKED\n' "$f" | tee -a "$out/results.tsv"
@@ -54,6 +56,7 @@ jobs:
             fi
           done
           cat "$out/results.tsv"
+          if grep -q BLOCKED "$out/results.tsv"; then echo 'Emulator cross-compile incomplete'; exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
