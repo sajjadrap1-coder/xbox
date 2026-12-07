@@ -10,6 +10,7 @@ bool Framebuffer::create(EdramLayout &pool,uint32_t w,uint32_t h) {
         pool.release(id);
         return false;
     }
+    xsdk_texture_base_at_corner(&texture_);
     slot_=id; w_=w; h_=h; physicalW_=pw;
     return true;
 }
