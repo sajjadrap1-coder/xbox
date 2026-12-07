@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "shader_xsdk.h"
+#include "legacy_hlsl.h"
 #include "xsdk/gpu.h"
 #include "glslang/Public/ShaderLang.h"
 #include "glslang/Public/ResourceLimits.h"
@@ -14,8 +15,10 @@ static bool compile(const char *source,EShLanguage stage,XsdkXscShader &result,s
     std::lock_guard<std::mutex> lock(compilerMutex);
     if(!initialized){initialized=glslang::InitializeProcess();if(!initialized){error="glslang init failed";return false;}}
     const EShMessages messages=EShMessages(EShMsgSpvRules|EShMsgVulkanRules|EShMsgReadHlsl|EShMsgHlslDX9Compatible);
+    std::string normalized=NormalizeLegacyHLSL(source,stage==EShLangVertex);
+    const char *input=normalized.c_str();
     glslang::TShader shader(stage);
-    shader.setStrings(&source,1);
+    shader.setStrings(&input,1);
     shader.setEntryPoint("main");shader.setSourceEntryPoint("main");
     shader.setEnvInput(glslang::EShSourceHlsl,stage,glslang::EShClientVulkan,100);
     shader.setEnvClient(glslang::EShClientVulkan,glslang::EShTargetVulkan_1_0);
