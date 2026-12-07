@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/ppsspp-v3-cross-compile.yml'
+      - 'Retro/xsdk-port/apply_transform.py'
 permissions:
   contents: read
 jobs:
@@ -75,6 +76,12 @@ jobs:
           PY
           "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -Wall -Wextra -Werror -I"$HOME/xsdk/include" -c texture_xsdk.cpp -o "$GITHUB_WORKSPACE/build-diagnostics/texture-native.o"
           file "$GITHUB_WORKSPACE/build-diagnostics/texture-native.o"
+      - name: Integrate original transform engine with native draw bridge
+        run: |
+          python3 "$GITHUB_WORKSPACE/Retro/xsdk-port/apply_transform.py" "$RUNNER_TEMP/ppsspp"
+          cd "$RUNNER_TEMP/ppsspp"
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -DTARASHEH_XSDK -D_XBOX -DPPC -DBIG_ENDIAN -DUSE_DIRECTX -DWIN32 -DNO_UNICODE -DNDEBUG -I. -ICommon -Inative -Inative/ext/glew -I"$HOME/xsdk/include" -I"$GITHUB_WORKSPACE/Retro/xsdk-port" -c GPU/Directx9/TransformPipelineDX9.cpp -o "$GITHUB_WORKSPACE/build-diagnostics/transform-native.o"
+          file "$GITHUB_WORKSPACE/build-diagnostics/transform-native.o"
       - name: Cross compile actual patched emulator source files
         shell: bash
         run: |
@@ -87,7 +94,7 @@ jobs:
           # Try real compilation and capture errors; do not mock those APIs.
           for f in $(git diff --name-only -- '*.cpp'); do
             name="${f//\//_}"
-            if "$cxx" -std=gnu++11 -O2 -DTARASHEH_XSDK -D_XBOX -DPPC -DBIG_ENDIAN -DUSE_DIRECTX -DWIN32 -DNO_UNICODE -DNDEBUG -I. -ICommon -Inative -Inative/ext/glew -Iext/zlib -Iffmpeg/WindowsInclude -Iffmpeg/Windows/x86/include -I"$HOME/xsdk/include" -c "$f" -o "$out/$name.o" > "$out/$name.log" 2>&1; then
+            if "$cxx" -std=gnu++11 -O2 -DTARASHEH_XSDK -D_XBOX -DPPC -DBIG_ENDIAN -DUSE_DIRECTX -DWIN32 -DNO_UNICODE -DNDEBUG -I. -ICommon -Inative -Inative/ext/glew -Iext/zlib -Iffmpeg/WindowsInclude -Iffmpeg/Windows/x86/include -I"$HOME/xsdk/include" -I"$GITHUB_WORKSPACE/Retro/xsdk-port" -c "$f" -o "$out/$name.o" > "$out/$name.log" 2>&1; then
               printf '%s\tCOMPILED\n' "$f" | tee -a "$out/results.tsv"
             else
               printf '%s\tBLOCKED\n' "$f" | tee -a "$out/results.tsv"
