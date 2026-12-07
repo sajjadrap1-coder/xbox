@@ -13,7 +13,7 @@ public:
     Framebuffer() : slot_(-1), w_(0), h_(0), physicalW_(0), texture_{} {}
     Framebuffer(const Framebuffer&)=delete;
     Framebuffer& operator=(const Framebuffer&)=delete;
-    bool create(EdramLayout &pool, uint32_t w, uint32_t h);
+    bool create(EdramLayout &pool, uint32_t w, uint32_t h,const Framebuffer *sharedDepth=nullptr);
     bool bind(const EdramLayout &pool) const;
     bool initialize(const EdramLayout &pool, uint32_t color, float depth, uint8_t stencil);
     bool snapshot(const EdramLayout &pool);
@@ -26,6 +26,7 @@ public:
 private:
     int slot_;
     uint32_t w_,h_,physicalW_;
+    bool sharedDepth_=false;
     XsdkTexture texture_;
 };
 }
