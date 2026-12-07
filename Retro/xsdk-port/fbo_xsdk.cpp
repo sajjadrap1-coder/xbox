@@ -37,14 +37,14 @@ bool fbo_shutdown() {
     if(!display.native.destroy(pool))return false;
     active=nullptr;ready=false;++generation;return true;
 }
-FBO *fbo_create(int w,int h,int colors,bool z_stencil,FBOColorDepth depth) {
+FBO *fbo_create(int w,int h,int colors,bool z_stencil,FBOColorDepth depth,FBO *sharedDepth) {
     if(!ready||w<=0||h<=0||colors!=1)return nullptr;
     // The old Xbox branch always allocated 32-bit color + depth. Preserve that
     // storage here. PSP-specific 16-bit quantization belongs in the shader path.
     (void)z_stencil;(void)depth;
     FBO *f=new(std::nothrow) FBO;
     if(!f)return nullptr;
-    if(!f->native.create(pool,uint32_t(w),uint32_t(h))) {delete f;return nullptr;}
+    if(!f->native.create(pool,uint32_t(w),uint32_t(h),sharedDepth?&sharedDepth->native:nullptr)) {delete f;return nullptr;}
     FBO *prior=active;
     if(!f->native.initialize(pool,0,1.0f,0)) {
         if(f->native.destroy(pool))delete f;
