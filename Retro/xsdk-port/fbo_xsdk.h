@@ -23,4 +23,5 @@ const XsdkTexture *fbo_get_color_texture(FBO *fbo);
 const XsdkTexture *fbo_get_rtt(FBO *fbo);
 float fbo_texture_u_scale(FBO *fbo);
 uint32_t fbo_state_generation();
+bool fbo_active_size(uint32_t &width,uint32_t &height);
 }
