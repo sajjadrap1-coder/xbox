@@ -36,6 +36,11 @@ jobs:
           "$RUNNER_TEMP/edram-test" | tee "$GITHUB_WORKSPACE/build-diagnostics/host-edram-test.txt"
           "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=c++11 -O2 -Wall -Wextra -Werror -c edram_layout_test.cpp -o "$GITHUB_WORKSPACE/build-diagnostics/edram-ppc.o"
           file "$GITHUB_WORKSPACE/build-diagnostics/edram-ppc.o"
+      - name: Compile native xSDK framebuffer implementation
+        run: |
+          cd "$GITHUB_WORKSPACE/Retro/xsdk-port"
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -Wall -Wextra -Werror -I"$HOME/xsdk/include" -c native_framebuffer.cpp -o "$GITHUB_WORKSPACE/build-diagnostics/native_framebuffer.o"
+          file "$GITHUB_WORKSPACE/build-diagnostics/native_framebuffer.o"
       - name: Cross compile actual patched emulator source files
         shell: bash
         run: |
