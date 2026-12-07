@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - '.github/workflows/ppsspp-xsdk-shaders.yml'
+      - 'Retro/xsdk-port/spirv_uniforms.h'
+      - 'Retro/xsdk-port/shader_xsdk.*'
+      - 'Retro/xsdk-port/render_bridge_xsdk.*'
 permissions:
   contents: read
 jobs:
