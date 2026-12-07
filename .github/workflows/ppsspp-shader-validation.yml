@@ -30,7 +30,7 @@ jobs:
       - name: Build host xost compiler
         run: |
           make -C "$HOME/xsdk" -j"$(nproc)" build/host/libxsc.so
-          gcc -std=c17 -O2 -I"$HOME/xsdk/include" Retro/xsdk-port/shader_fixture_xsc.c -L"$HOME/xsdk/build/host" -Wl,-rpath,"$HOME/xsdk/build/host" -lxsc -o "$RUNNER_TEMP/xsc-shader"
+          gcc -std=c17 -O2 -I"$HOME/xsdk/include" Retro/xsdk-port/shader_fixture_xsc.c -L"$HOME/xsdk/build/host" -Wl,-rpath,"$HOME/xsdk/build/host" -lxsc -lm -o "$RUNNER_TEMP/xsc-shader"
       - name: Validate each real shader through both compiler stages
         shell: bash
         run: |
