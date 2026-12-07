@@ -68,6 +68,7 @@ bool ApplyNativeDrawState(int prim,uint32_t tw,uint32_t th,float rx,float ry,flo
     if(!gstate.isModeThrough()){
         float ax=getFloat24(gstate.viewportx1),ay=getFloat24(gstate.viewporty1);
         float bx=getFloat24(gstate.viewportx2),by=getFloat24(gstate.viewporty2);
+        gstate_c.vpWidth=ax*2.f;gstate_c.vpHeight=-ay*2.f;
         vw=std::fabs(ax)*2*sx;vh=std::fabs(ay)*2*sy;
         vx=rx+(bx-float(gstate.offsetx&0xffff)/16-std::fabs(ax))*sx;
         vy=ry+rh-(by-float(gstate.offsety&0xffff)/16+std::fabs(ay))*sy;
