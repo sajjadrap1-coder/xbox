@@ -1,0 +1,190 @@
+--- a/Xbox/XboxLauncher.cpp
++++ b/Xbox/XboxLauncher.cpp
+@@ -70,8 +70,15 @@
+ 		if (GetFileAttributes(dir.c_str()) == INVALID_FILE_ATTRIBUTES)
+ 			dir.clear();
+ 	}
+-	if (dir.empty())
++	if (dir.empty()) {
++		const char *roots[] = { "Usb0:\\roms\\psp\\", "Usb1:\\roms\\psp\\", "Usb2:\\roms\\psp\\", "game:\\..\\..\\roms\\psp\\" };
++		for (int i = 0; i < 4; ++i) {
++			DWORD attr = GetFileAttributes(roots[i]);
++			if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
++				return roots[i];
++		}
+ 		return "game:\\";
++	}
+ 	return dir;
+ }
+ 
+@@ -371,6 +378,8 @@
+ XboxLauncher::XboxLauncher()
+ 	: active_(false)
+ 	, wantsSettings_(false)
++	, settingsOpen_(false)
++	, settingsIndex_(0)
+ 	, selectedIndex_(0)
+ 	, scrollOffset_(0)
+ 	, currentTab_(TAB_GAMES)
+@@ -424,6 +433,9 @@
+ 	DebugToFile("=== Init() started ===\n");
+ 	DebugToFile("Init: setting member vars\n");
+ 	wantsSettings_ = false;
++	settingsOpen_ = false;
++	settingsIndex_ = 0;
++	focusRegion_ = FOCUS_GAMES;
+ 	selectedIndex_ = 0;
+ 	scrollOffset_ = 0;
+ 	startTime_ = (float)real_time_now();
+@@ -1172,6 +1184,8 @@
+ 	DWORD buttons = state.Gamepad.wButtons;
+ 	DWORD pressed = (buttons ^ prevButtons_) & buttons;
+ 	prevButtons_ = buttons;
++	if (settingsOpen_) { UpdateSettings(pressed); return; }
++	if (pressed & XINPUT_GAMEPAD_Y) { settingsOpen_ = true; settingsIndex_ = 0; return; }
+ 
+ 	int count = (currentTab_ == TAB_RECENT) ? (int)recentGames_.size() : (int)allGames_.size();
+ 
+@@ -1215,13 +1229,17 @@
+ 	case FOCUS_TABS:
+ 		if (left && currentTab_ == TAB_GAMES) currentTab_ = TAB_RECENT;
+ 		if (right && currentTab_ == TAB_RECENT) currentTab_ = TAB_GAMES;
+-		if (down) { focusRegion_ = FOCUS_GAMES; selectedIndex_ = 0; scrollOffset_ = 0; }
++		if (down || (pressed & XINPUT_GAMEPAD_A)) {
++			focusRegion_ = count > 0 ? FOCUS_GAMES : FOCUS_RIGHT_PANEL;
++			selectedIndex_ = 0; scrollOffset_ = 0; rightPanelItem_ = 0;
++		}
+ 		break;
+ 
+ 	case FOCUS_GAMES:
+ 		// If no games, redirect to tabs
+ 		if (count <= 0) {
+-			focusRegion_ = FOCUS_TABS;
++			focusRegion_ = FOCUS_RIGHT_PANEL;
++			rightPanelItem_ = 0;
+ 			break;
+ 		}
+ 		if (right) {
+@@ -1280,7 +1298,8 @@
+ 		if (up && rightPanelItem_ > 0) rightPanelItem_--;
+ 		if (down && rightPanelItem_ < 1) rightPanelItem_++;
+ 		if (pressed & XINPUT_GAMEPAD_A) {
+-			if (rightPanelItem_ == 1) { selectedGame_ = ""; active_ = false; } // Exit
++			if (rightPanelItem_ == 0) { settingsOpen_ = true; settingsIndex_ = 0; return; }
++			if (rightPanelItem_ == 1) { selectedGame_ = ""; active_ = false; return; }
+ 		}
+ 		break;
+ 	}
+@@ -1936,10 +1955,10 @@
+ 	DrawRect(btnX, hintTop, btnX + btnW, hintTop + hintH, COL_C0);
+ 
+ 	float hy = hintTop + hintPad;
+-	DrawString("RB LB: Switch Tab", (int)btnX + 10, (int)hy, SCALE_SMALL, COL_TAB_TEXT);
++	DrawString("A: Select / Play", (int)btnX + 10, (int)hy, SCALE_SMALL, COL_TAB_TEXT);
+ 	hy += hintLineH;
+ 
+-	DrawString("RT: Grid/List", (int)btnX + 10, (int)hy, SCALE_SMALL, COL_TAB_TEXT);
++	DrawString("Y: Settings / RT: View", (int)btnX + 10, (int)hy, SCALE_SMALL, COL_TAB_TEXT);
+ 	hy += hintLineH;
+ 
+ 	DrawString("LT+LSB: In Game Menu", (int)btnX + 10, (int)hy, SCALE_SMALL, COL_TAB_TEXT);
+@@ -1959,6 +1978,7 @@
+ 
+ 	DWORD justPressed = (buttons ^ igmPrevButtons_) & buttons;
+ 	igmPrevButtons_ = buttons;
++	if (settingsOpen_) { UpdateSettings(justPressed); return; }
+ 
+ 	// D-pad / stick navigation (simple, no repeat)
+ 	bool up = false, down = false, left = false, right = false;
+@@ -2025,8 +2045,8 @@
+ 				inGameMenuActive_ = false;
+ 				break;
+ 			case 1: // Settings
+-				// TODO: open settings
+-				inGameMenuActive_ = false;
++				settingsOpen_ = true;
++				settingsIndex_ = 0;
+ 				break;
+ 			case 2: // Reset Game
+ 				inGameMenuActive_ = false;
+@@ -2089,6 +2109,7 @@
+ 
+ 	// In-game menu background (same animated style as the main menu)
+ 	RenderAnimatedBackground();
++	if (settingsOpen_) { RenderSettings(); return; }
+ 
+ 	int totalSlots = SaveState::SAVESTATESLOTS; // 5
+ 	float leftX = 100.0f;
+@@ -2208,6 +2229,8 @@
+ 	// Animated background (like Windows PPSSPP)
+ 	RenderAnimatedBackground();
+ 
++	if (settingsOpen_) { RenderSettings(); return; }
++
+ 	// Tab bar
+ 	RenderTabBar();
+ 
+@@ -2216,6 +2239,50 @@
+ 
+ 	// Right panel
+ 	RenderRightPanel();
++}
++
++// Tarasheh settings panel: uses launcher input, not PSP emulated controls.
++void XboxLauncher::UpdateSettings(DWORD pressed) {
++	if (pressed & XINPUT_GAMEPAD_B) { g_Config.Save(); settingsOpen_ = false; return; }
++	if (pressed & XINPUT_GAMEPAD_DPAD_UP) settingsIndex_ = (settingsIndex_ + 4) % 5;
++	if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) settingsIndex_ = (settingsIndex_ + 1) % 5;
++	int delta = (pressed & XINPUT_GAMEPAD_DPAD_LEFT) ? -1 :
++		((pressed & (XINPUT_GAMEPAD_DPAD_RIGHT | XINPUT_GAMEPAD_A)) ? 1 : 0);
++	if (!delta) return;
++	if (settingsIndex_ == 4) {
++		if (pressed & XINPUT_GAMEPAD_A) { g_Config.Save(); settingsOpen_ = false; }
++		return;
++	}
++	int *value = NULL; int maxValue = 0;
++	switch (settingsIndex_) {
++	case 0: value = &g_Config.iFrameSkip; maxValue = 3; break;
++	case 1: value = &g_Config.iShowFPSCounter; maxValue = 3; break;
++	case 2: value = &g_Config.iBGMVolume; maxValue = 8; break;
++	case 3: value = &g_Config.iSFXVolume; maxValue = 8; break;
++	}
++	if (value) {
++		int next = *value + delta;
++		if (next > maxValue) next = 0;
++		if (next < 0) next = maxValue;
++		*value = next;
++	}
++}
++
++void XboxLauncher::RenderSettings() {
++	const char *labels[] = { "Frame skip", "FPS counter", "Music volume", "Sound volume", "Save and return" };
++	int values[] = { g_Config.iFrameSkip, g_Config.iShowFPSCounter, g_Config.iBGMVolume, g_Config.iSFXVolume };
++	DrawRect(180, 90, 1100, 620, COL_C0);
++	DrawString("PPSSPP Settings", 220, 115, SCALE_LARGE, COL_TAB_TEXT);
++	for (int i = 0; i < 5; ++i) {
++		int y = 185 + 65 * i;
++		DrawRect(215, (float)y, 1065, (float)(y + 55), i == settingsIndex_ ? COL_C2 : COL_C0);
++		DrawString(labels[i], 240, y + 12, SCALE_LARGE, COL_TAB_TEXT);
++		if (i < 4) {
++			char text[32]; sprintf(text, "<  %d  >", values[i]);
++			DrawString(text, 865, y + 12, SCALE_LARGE, COL_TAB_TEXT);
++		}
++	}
++	DrawString("D-Pad: Navigate / change    A: Select    B: Save and return", 220, 555, SCALE_SMALL, COL_TAB_TEXT);
+ }
+ 
+ void XboxLauncher::RenderSplash() {
+--- a/Xbox/XboxLauncher.h
++++ b/Xbox/XboxLauncher.h
+@@ -102,6 +102,10 @@
+ 	// State
+ 	bool active_;
+ 	bool wantsSettings_;
++	bool settingsOpen_;
++	int settingsIndex_;
++	void UpdateSettings(DWORD pressed);
++	void RenderSettings();
+ 	bool scanDone_;
+ 	std::string currentDir_;
+ 	std::vector<std::string> searchDirs_;
