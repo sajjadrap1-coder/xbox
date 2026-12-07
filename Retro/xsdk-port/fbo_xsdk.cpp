@@ -70,6 +70,14 @@ bool fbo_bind_as_render_target(FBO *f) {
     return bind(f);
 }
 bool fbo_unbind(){return ready&&fbo_bind_as_render_target(&display);}
+bool fbo_present_to(uint32_t address){
+    if(!address||!fbo_unbind())return false;
+    xsdk_gpu_set_depth_clear(1.0f,0);
+    xsdk_gpu_set_resolve_clears(true,true);
+    xsdk_gpu_resolve(address,display.native.physicalWidth(),display.native.height(),0xff000000);
+    active=nullptr;++generation;
+    return true;
+}
 const XsdkTexture *fbo_get_color_texture(FBO *f) {
     if(!f||!fbo_resolve(f))return nullptr;
     return f->native.texture();
