@@ -42,12 +42,14 @@ bool NativeRenderBridge::draw(int prim,uint32_t vertType,bool hwTransform,
     if(!it->second.failure.empty()){error=it->second.failure;return false;}
     if(!ApplyNativeDrawState(prim,tw,th,rx,ry,rw,rh,lw,lh)){error="unsupported or empty GE draw state";return false;}
     if(!it->second.pair->bind()){error="shader pair not ready";return false;}
+    std::map<std::string,std::vector<float>> values[2];
     for(uint32_t i=0;i<uniformCount;i++){
         const auto &u=uniforms[i];
-        if(!it->second.pair->uniform(u.pixel,u.name,u.registerData,u.registers)){
-            error=std::string("uniform not mapped: ")+(u.name?u.name:"<null>");return false;
-        }
+        if(!u.name||!u.registerData||!u.registers||u.registers>256){error="invalid uniform data";return false;}
+        values[u.pixel?1:0][u.name]=std::vector<float>(u.registerData,u.registerData+4*u.registers);
     }
+    if(!it->second.pair->uniformBlocks(false,values[0],error)||
+       !it->second.pair->uniformBlocks(true,values[1],error))return false;
     if(!stream_.submit(prim,verts,vertexCount,strides[0],indices,indexCount)){
         error="native draw submission failed";return false;
     }
