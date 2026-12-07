@@ -1,0 +1,134 @@
+--- a/GPU/Directx9/helper/fbo.cpp
++++ b/GPU/Directx9/helper/fbo.cpp
+@@ -50,6 +50,14 @@
+     SurfaceParams.Base = 0;
+ 
+-	pD3Ddevice->CreateTexture(fbo->width, fbo->height, 0, 0, ( D3DFORMAT )( D3DFMT_LE_A8R8G8B8 ), 0, &fbo->tex, NULL);        
+-	pD3Ddevice->CreateRenderTarget(fbo->width, fbo->height, ( D3DFORMAT )( D3DFMT_LE_A8R8G8B8 ), D3DMULTISAMPLE_NONE, 0, FALSE, &fbo->surf, &SurfaceParams);
++	// Only level 0 is rendered or sampled. Check allocation failure before use.
++	HRESULT hr = pD3Ddevice->CreateTexture(fbo->width, fbo->height, 1, 0, ( D3DFORMAT )( D3DFMT_LE_A8R8G8B8 ), 0, &fbo->tex, NULL);
++	if (SUCCEEDED(hr))
++		hr = pD3Ddevice->CreateRenderTarget(fbo->width, fbo->height, ( D3DFORMAT )( D3DFMT_LE_A8R8G8B8 ), D3DMULTISAMPLE_NONE, 0, FALSE, &fbo->surf, &SurfaceParams);
++	if (FAILED(hr) || !fbo->tex || !fbo->surf) {
++		if (fbo->tex) fbo->tex->Release();
++		if (fbo->surf) fbo->surf->Release();
++		delete fbo;
++		return NULL;
++	}
+ #endif
+ 
+@@ -64,8 +72,13 @@
+ }
+ 
+-void fbo_unbind() {
+-	pD3Ddevice->SetRenderTarget(0, deviceRTsurf);
+-	current_fbo = NULL;
+-}
++void fbo_unbind() {
++#ifdef _XBOX
++	// Resolve while the outgoing color surface is STILL bound.
++	if (current_fbo)
++		fbo_resolve(current_fbo);
++#endif
++	pD3Ddevice->SetRenderTarget(0, deviceRTsurf);
++	current_fbo = NULL;
++}
+ 
+ void fbo_resolve(FBO *fbo) {
+@@ -90,8 +103,16 @@
+ }
+ 
+-void fbo_bind_as_render_target(FBO *fbo) {
+-	current_fbo = fbo;
+-	pD3Ddevice->SetRenderTarget(0, fbo->surf);
+-}
++void fbo_bind_as_render_target(FBO *fbo) {
++	if (!fbo || !fbo->surf) { fbo_unbind(); return; }
++#ifdef _XBOX
++	if (current_fbo == fbo) return;
++	if (current_fbo)
++		fbo_resolve(current_fbo);
++	// Avoid binding a surface while its resolved texture is sampled on unit 0.
++	pD3Ddevice->SetTexture(0, NULL);
++#endif
++	pD3Ddevice->SetRenderTarget(0, fbo->surf);
++	current_fbo = fbo;
++}
+ 
+ 
+@@ -118,7 +139,9 @@
+ }
+ 
+-void fbo_destroy(FBO *fbo) {
+-	fbo->tex->Release();
+-	fbo->surf->Release();
++void fbo_destroy(FBO *fbo) {
++	if (!fbo) return;
++	if (current_fbo == fbo) fbo_unbind();
++	if (fbo->tex) fbo->tex->Release();
++	if (fbo->surf) fbo->surf->Release();
+ 
+ 	delete fbo;
+--- a/GPU/Directx9/FramebufferDX9.cpp
++++ b/GPU/Directx9/FramebufferDX9.cpp
+@@ -604,12 +604,15 @@
+ 			}
+ 
+-			if (useBufferedRendering_) {
+-				vfb->fbo = fbo_create(vfb->renderWidth, vfb->renderHeight, 1, true, vfb->colorDepth);
+-				if (vfb->fbo) {
+-					fbo_bind_as_render_target(vfb->fbo);
+-				} else {
+-					ERROR_LOG(SCEGE, "Error creating FBO! %i x %i", vfb->renderWidth, vfb->renderHeight);
+-				}
+-			} else {
++			if (useBufferedRendering_) {
++				vfb->fbo = fbo_create(vfb->renderWidth, vfb->renderHeight, 1, true, vfb->colorDepth);
++				if (vfb->fbo) {
++					fbo_bind_as_render_target(vfb->fbo);
++					gstate_c.skipDrawReason &= ~SKIPDRAW_NON_DISPLAYED_FB;
++				} else {
++					ERROR_LOG(SCEGE, "Error creating FBO! %i x %i", vfb->renderWidth, vfb->renderHeight);
++					fbo_unbind();
++					gstate_c.skipDrawReason |= SKIPDRAW_NON_DISPLAYED_FB;
++				}
++			} else {
+ 				fbo_unbind();
+ 				// Let's ignore rendering to targets that have not (yet) been displayed.
+@@ -659,12 +662,13 @@
+ 			vfb->memoryUpdated = false;
+ 
+-			if (useBufferedRendering_) {
+-				if (vfb->fbo) {
+-					fbo_bind_as_render_target(vfb->fbo);
+-				} else {
+-					// wtf? This should only happen very briefly when toggling bBufferedRendering
+-					fbo_unbind();
+-				}
+-			} else {
++			if (useBufferedRendering_) {
++				if (vfb->fbo) {
++					fbo_bind_as_render_target(vfb->fbo);
++					gstate_c.skipDrawReason &= ~SKIPDRAW_NON_DISPLAYED_FB;
++				} else {
++					fbo_unbind();
++					gstate_c.skipDrawReason |= SKIPDRAW_NON_DISPLAYED_FB;
++				}
++			} else {
+ 				if (vfb->fbo) {
+ 					// wtf? This should only happen very briefly when toggling bBufferedRendering
+--- a/GPU/Directx9/helper/global.cpp
++++ b/GPU/Directx9/helper/global.cpp
+@@ -7,7 +7,9 @@
+ namespace DX9 {
+ 
+-#ifdef _XBOX	
+-#define USE_PREDICATED_TILLING 1
+-#endif
++// Experimental single-surface path for native-resolution buffered games.
++// Define TARASHEH_DISABLE_TILING only in a separate test build.
++#if defined(_XBOX) && !defined(TARASHEH_DISABLE_TILING)
++#define USE_PREDICATED_TILLING 1
++#endif
+ 
+ #ifdef USE_PREDICATED_TILLING
