@@ -1,0 +1,45 @@
+name: PPSSPP native shader compiler
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ppsspp-xsdk-shaders.yml'
+permissions:
+  contents: read
+jobs:
+  shader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-linux-x64-9e6de98f6b5d-v1
+          fail-on-cache-miss: true
+      - name: Fetch native graphics toolchain
+        run: |
+          git clone https://github.com/xenosworks/xsdk.git "$HOME/xsdk"
+          git -C "$HOME/xsdk" checkout --detach 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+          git clone --depth 1 --branch xenon https://github.com/xenosworks/glslang-xenon.git "$HOME/glslang-xenon"
+          git -C "$HOME/glslang-xenon" rev-parse HEAD
+      - name: Cross compile shader adapter
+        run: |
+          mkdir -p build-shaders
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -Wall -I"$HOME/xsdk/include" -I"$HOME/glslang-xenon" -DENABLE_HLSL -c Retro/xsdk-port/shader_xsdk.cpp -o build-shaders/shader_xsdk.o
+          file build-shaders/shader_xsdk.o
+      - name: Cross compile original PSP shader generators
+        run: |
+          git clone --depth 1 --branch v0.96 https://github.com/zzikozz/ppsspp-360.git "$RUNNER_TEMP/ppsspp"
+          git -C "$RUNNER_TEMP/ppsspp" submodule update --init native
+          cd "$RUNNER_TEMP/ppsspp"
+          for f in VertexShaderGeneratorDX9 PixelShaderGeneratorDX9; do
+            "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++11 -O2 -DTARASHEH_XSDK -D_XBOX -DPPC -DBIG_ENDIAN -DUSE_DIRECTX -DNDEBUG -I. -ICommon -Inative -Inative/ext/glew -c "GPU/Directx9/$f.cpp" -o "$GITHUB_WORKSPACE/build-shaders/$f.o"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-shader-objects-NOT-emulator
+          path: build-shaders/
+          if-no-files-found: warn
+          retention-days: 7
