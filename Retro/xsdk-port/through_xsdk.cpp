@@ -51,7 +51,7 @@ bool BuildThroughVertices(const void *decoded,size_t bytes,const DecVtxFormat &f
     if(total>65535)return false;
     if(prim==GE_PRIM_RECTANGLES){
         // Keep each upload inside the 2 MiB native draw arena.
-        if(total%2||total>20000)return false;
+        if(total%2||total>(2u*1024u*1024u/sizeof(NativeSoftVertex))/3u)return false;
         out.reserve(total*3);
         for(uint32_t i=0;i<total;i+=2){
             NativeSoftVertex a,b;if(!read(idx?idx[i]:i,a)||!read(idx?idx[i+1]:i+1,b)){out.clear();return false;}
@@ -64,7 +64,7 @@ bool BuildThroughVertices(const void *decoded,size_t bytes,const DecVtxFormat &f
             for(unsigned j:{0u,1u,2u,3u,0u,2u})out.push_back(q[j]);
         }
     }else{
-        if(total>30000)return false;
+        if(total>2u*1024u*1024u/sizeof(NativeSoftVertex))return false;
         out.resize(total);
         for(uint32_t i=0;i<total;i++)if(!read(idx?idx[i]:i,out[i])){out.clear();return false;}
     }
