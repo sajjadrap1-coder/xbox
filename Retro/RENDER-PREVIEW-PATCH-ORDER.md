@@ -6,6 +6,7 @@ Apply these source patches in order to the exact zzikozz/ppsspp-360 v0.96 tag, i
 1. ppsspp-v0.96-integrated-performance-settings-v2-experimental.patch
 2. ppsspp-v0.96-render-target-resolve-experimental.patch
 3. ppsspp-v0.96-render-copy-geometry-experimental.patch
+4. ppsspp-v0.96-scissor-offset-fix.patch
 
 Do not apply older individual patches in addition to this sequence.
 
@@ -25,3 +26,6 @@ Expected diagnostic benefit: preserve the outgoing render target before switches
 Important limits: Xenos eDRAM reuse, depth/stencil preservation, texture resolve semantics, API return codes and frame submission still need real device validation. The new patches have not been compiled into an XEX. No new executable is installed on USB. The original build cannot execute these C++ patches as data.
 
 Acceptance criteria: movie-to-game transition, complete title background, visible controllable 3D gameplay, no strip artifacts, stable emulation speed/audio and measured FPS. No claim of fixed gameplay until these tests pass.
+
+## Additional verified correction
+The old StateMappingDX9.cpp used renderY for the right horizontal scissor endpoint. The patch changes that term to renderX. The standalone host test in tests/scissor_test.cpp was compiled and run on Linux with GCC C++11 and UBSan: 2 asymmetric-offset examples and 100,000 randomized integer-scale rectangles passed. This is not a GPU test. The additional patch touches a separate source file. The upstream PPSSPP360-Release branch matches v0.96; upstream v1.20.4 branch does not contain the old Xbox launcher or PPC JIT path. No new Xbox executable was produced.
