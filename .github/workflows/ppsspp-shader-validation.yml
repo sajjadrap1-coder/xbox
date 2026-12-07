@@ -6,6 +6,7 @@ on:
       - '.github/workflows/ppsspp-shader-validation.yml'
       - 'Retro/xsdk-port/shader_fixture*'
       - 'Retro/xsdk-port/legacy_hlsl.h'
+      - 'Retro/xsdk-port/spirv_uniforms*'
 permissions:
   contents: read
 jobs:
@@ -54,6 +55,10 @@ jobs:
           for f in *.xsc.log; do echo "=== $f ==="; cat "$f"; done
           for f in *.glslang.log; do if grep -q ERROR "$f"; then cat "$f"; fi; done
           if grep -q FAIL results.tsv; then exit 1; fi
+      - name: Validate uniform block reflection on generated SPIR-V
+        run: |
+          g++ -std=c++11 -O2 -Wall -Wextra -Werror Retro/xsdk-port/spirv_uniforms_test.cpp -o "$RUNNER_TEMP/uniform-test"
+          "$RUNNER_TEMP/uniform-test" shader-validation/*.spv | tee shader-validation/uniform-reflection.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
