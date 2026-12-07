@@ -21,7 +21,8 @@ jobs:
         run: |
           git clone https://github.com/xenosworks/xsdk.git "$HOME/xsdk"
           git -C "$HOME/xsdk" checkout --detach 9e6de98f6b5d737bce0fecd2864edae94bdd2637
-          git clone --depth 1 --branch xenon https://github.com/xenosworks/glslang-xenon.git "$HOME/glslang-xenon"
+          git clone https://github.com/xenosworks/glslang-xenon.git "$HOME/glslang-xenon"
+          git -C "$HOME/glslang-xenon" checkout --detach d2f00185cf5feaa449f6e15c1894fb232b2b6bcd
           git -C "$HOME/glslang-xenon" rev-parse HEAD
       - name: Cross compile shader adapter
         run: |
@@ -36,6 +37,17 @@ jobs:
           for f in VertexShaderGeneratorDX9 PixelShaderGeneratorDX9; do
             "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++11 -O2 -DTARASHEH_XSDK -D_XBOX -DPPC -DBIG_ENDIAN -DUSE_DIRECTX -DNDEBUG -I. -ICommon -Inative -Inative/ext/glew -c "GPU/Directx9/$f.cpp" -o "$GITHUB_WORKSPACE/build-shaders/$f.o"
           done
+      - name: Cross compile native vertex and index submission
+        run: |
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -Wall -Wextra -Werror -I"$HOME/xsdk/include" -I"$RUNNER_TEMP/ppsspp" -c Retro/xsdk-port/draw_xsdk.cpp -o build-shaders/draw_xsdk.o
+          file build-shaders/draw_xsdk.o
+      - name: Build native HLSL compiler libraries
+        run: |
+          cd "$HOME/glslang-xenon"
+          python3 update_glslang_sources.py
+          cmake -S . -B build-xsdk -G Ninja -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake" -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc" -DCMAKE_BUILD_TYPE=Release -DENABLE_OPT=ON -DENABLE_HLSL=ON -DENABLE_GLSLANG_BINARIES=OFF -DSPIRV_SKIP_EXECUTABLES=ON -DGLSLANG_TESTS=OFF -DGLSLANG_ENABLE_INSTALL=OFF
+          cmake --build build-xsdk --target glslang glslang-default-resource-limits --parallel "$(nproc)"
+          find build-xsdk -name '*.a' -print | tee "$GITHUB_WORKSPACE/build-shaders/native-libraries.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
