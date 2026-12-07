@@ -1,0 +1,63 @@
+name: PPSSPP V3 PowerPC cross-compile diagnostics
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ppsspp-v3-cross-compile.yml'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore successful Xbox compiler
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-linux-x64-9e6de98f6b5d-v1
+          fail-on-cache-miss: true
+      - name: Fetch pinned SDK and original emulator
+        run: |
+          git clone https://github.com/xenosworks/xsdk.git "$HOME/xsdk"
+          git -C "$HOME/xsdk" checkout --detach 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+          git clone --depth 1 --branch v0.96 https://github.com/zzikozz/ppsspp-360.git "$RUNNER_TEMP/ppsspp"
+          git -C "$RUNNER_TEMP/ppsspp" submodule update --init --recursive
+          git -C "$RUNNER_TEMP/ppsspp" apply --check "$GITHUB_WORKSPACE/Retro/ppsspp-v0.96-tarasheh-render-preview-v3.patch"
+          git -C "$RUNNER_TEMP/ppsspp" apply "$GITHUB_WORKSPACE/Retro/ppsspp-v0.96-tarasheh-render-preview-v3.patch"
+      - name: Compile host allocator regression and PowerPC object
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/build-diagnostics"
+          cd "$GITHUB_WORKSPACE/Retro/xsdk-port"
+          g++ -std=c++11 -O2 -Wall -Wextra -Werror -fsanitize=undefined edram_layout_test.cpp -o "$RUNNER_TEMP/edram-test"
+          "$RUNNER_TEMP/edram-test" | tee "$GITHUB_WORKSPACE/build-diagnostics/host-edram-test.txt"
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=c++11 -O2 -Wall -Wextra -Werror -c edram_layout_test.cpp -o "$GITHUB_WORKSPACE/build-diagnostics/edram-ppc.o"
+          file "$GITHUB_WORKSPACE/build-diagnostics/edram-ppc.o"
+      - name: Cross compile actual patched emulator source files
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/ppsspp"
+          out="$GITHUB_WORKSPACE/build-diagnostics"
+          cxx="$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++"
+          "$cxx" --version | tee "$out/compiler.txt"
+          printf 'Source\tResult\n' > "$out/results.tsv"
+          # The unchanged Xbox backend still expects XDK headers and ABI.
+          # Try real compilation and capture errors; do not mock those APIs.
+          for f in $(git diff --name-only -- '*.cpp'); do
+            name="${f//\//_}"
+            if "$cxx" -std=gnu++11 -O2 -D_XBOX -DPPC -DBIG_ENDIAN -DUSE_DIRECTX -DWIN32 -DNO_UNICODE -DNDEBUG -I. -ICommon -Inative -Inative/ext/glew -Iext/zlib -Iffmpeg/WindowsInclude -Iffmpeg/Windows/x86/include -I"$HOME/xsdk/include" -c "$f" -o "$out/$name.o" > "$out/$name.log" 2>&1; then
+              printf '%s\tCOMPILED\n' "$f" | tee -a "$out/results.tsv"
+            else
+              printf '%s\tBLOCKED\n' "$f" | tee -a "$out/results.tsv"
+              head -n 12 "$out/$name.log"
+            fi
+          done
+          cat "$out/results.tsv"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ppsspp-v3-cross-compile-diagnostics-NOT-an-emulator
+          path: build-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
