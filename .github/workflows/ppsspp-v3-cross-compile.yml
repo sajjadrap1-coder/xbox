@@ -41,6 +41,18 @@ jobs:
           cd "$GITHUB_WORKSPACE/Retro/xsdk-port"
           "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -Wall -Wextra -Werror -I"$HOME/xsdk/include" -c native_framebuffer.cpp -o "$GITHUB_WORKSPACE/build-diagnostics/native_framebuffer.o"
           file "$GITHUB_WORKSPACE/build-diagnostics/native_framebuffer.o"
+      - name: Connect native FBO implementation to emulator source tree
+        run: |
+          cd "$RUNNER_TEMP/ppsspp/GPU/Directx9/helper"
+          cp "$GITHUB_WORKSPACE/Retro/xsdk-port/"{edram_layout.h,native_framebuffer.h,native_framebuffer.cpp,fbo_xsdk.h,fbo_xsdk.cpp} .
+          python3 - <<'PY'
+          from pathlib import Path
+          for name, inc in [('fbo.h','fbo_xsdk.h'), ('fbo.cpp','fbo_xsdk.cpp')]:
+              p=Path(name)
+              p.write_text('#ifdef TARASHEH_XSDK\n#include "'+inc+'"\n#else\n'+p.read_text()+'\n#endif\n')
+          PY
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -Wall -Wextra -Werror -DTARASHEH_XSDK -I"$HOME/xsdk/include" -c fbo.cpp -o "$GITHUB_WORKSPACE/build-diagnostics/fbo-native.o"
+          file "$GITHUB_WORKSPACE/build-diagnostics/fbo-native.o"
       - name: Cross compile actual patched emulator source files
         shell: bash
         run: |
