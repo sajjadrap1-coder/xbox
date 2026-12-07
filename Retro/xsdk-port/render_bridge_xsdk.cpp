@@ -53,6 +53,17 @@ bool NativeRenderBridge::draw(int prim,uint32_t vertType,bool hwTransform,
     }
     return true;
 }
+bool NativeRenderBridge::drawDecoded(int prim,uint32_t vertType,const DecVtxFormat &fmt,
+    const void *verts,uint32_t vertexCount,const uint16_t *indices,uint32_t indexCount,
+    uint32_t tw,uint32_t th,float rx,float ry,float rw,float rh,uint32_t lw,uint32_t lh,
+    const NativeUniform *uniforms,uint32_t uniformCount,std::string &error){
+    if(prim==GE_PRIM_RECTANGLES||(vertType&GE_VTYPE_THROUGH)){error="software transform path required";return false;}
+    XsdkVertexElement layout[7]={};
+    const unsigned n=NativeDecodedLayout(fmt,layout);
+    if(!n){error="invalid decoded vertex layout";return false;}
+    uint32_t strides[XSDK_VERTEX_STREAMS]={uint32_t(fmt.stride)};
+    return draw(prim,vertType,true,layout,n,strides,verts,vertexCount,indices,indexCount,tw,th,rx,ry,rw,rh,lw,lh,uniforms,uniformCount,error);
+}
 bool NativeRenderBridge::clear(uint32_t timeout){
     for(auto it=cache_.begin();it!=cache_.end();){
         if(!it->second.pair->destroy(timeout))return false;
