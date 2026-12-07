@@ -1,0 +1,11 @@
+--- a/GPU/Directx9/StateMappingDX9.cpp
++++ b/GPU/Directx9/StateMappingDX9.cpp
+@@ -311,7 +311,7 @@
+ 		dxstate.scissorRect.set(
+ 			renderX + scissorX1 * renderWidthFactor,
+ 			renderY + scissorY1 * renderHeightFactor,
+-			renderY + scissorX2 * renderWidthFactor,
++			renderX + scissorX2 * renderWidthFactor,
+ 			renderY + scissorY2 * renderHeightFactor);
+ 	}
+ 
