@@ -44,3 +44,10 @@ See [Series-X-S](Series-X-S/README.md) for a separate Dev Mode media helper and 
 See [Research](Research/README.md) for the bilingual offline-usability research plan and test matrix. Initial offline activation is not implemented or verified.
 
 بخش پژوهشی شامل برنامه آزمون کارکرد آفلاین و سازگاری نسل جدید است؛ فعال‌سازی اولیه آفلاین هنوز تأیید نشده است.
+
+
+## Retro fixes — December 2026 / اصلاحات بازی‌های قدیمی
+
+See [Retro](Retro/README.md) for the offline library repair, PSP performance profile, source-only Settings and buffered-rendering patches, and the remaining black-screen investigation. The maintenance script is separate from the installer. No new XEX has been compiled or verified.
+
+اصلاحات مسیر بازی‌ها، عملکرد PSP و پچ‌های آزمایشی تنظیمات و صفحه سیاه در پوشه Retro ثبت شده‌اند؛ نسخه اجرایی جدید هنوز ساخته و آزمایش نشده است.
