@@ -41,7 +41,7 @@ jobs:
           for f in *.hlsl; do
             stage=${f%.hlsl}
             stage=${stage##*.}
-            if glslangValidator -D -V -S "$stage" -e main --hlsl-dx9-compatible --auto-map-bindings --auto-map-locations "$f" -o "$f.spv" >"$f.glslang.log" 2>&1; then
+            if glslangValidator -D -V -S "$stage" -e main --hlsl-dx9-compatible --hlsl-iomap -fhlsl_functionality1 --auto-map-bindings --auto-map-locations "$f" -o "$f.spv" >"$f.glslang.log" 2>&1; then
               if "$RUNNER_TEMP/xsc-shader" "$f.spv" > "$f.xsc.log" 2>&1; then
                 printf '%s\tPASS\tPASS\n' "$f" >> results.tsv
               else
