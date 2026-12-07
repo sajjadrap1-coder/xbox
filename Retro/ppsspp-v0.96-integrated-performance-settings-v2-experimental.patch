@@ -1,0 +1,565 @@
+--- a/Core/FileSystems/BlockDevices.cpp
++++ b/Core/FileSystems/BlockDevices.cpp
+@@ -46,7 +46,13 @@
+ 
+ FileBlockDevice::FileBlockDevice(FILE *file)
+ 	: f(file)
+-{
++#ifdef _XBOX
++	, cacheFirst_(-1), cacheCount_(0)
++#endif
++{
++#ifdef _XBOX
++	InitializeCriticalSection(&cacheLock_);
++#endif
+ 	fseek(f,0,SEEK_END);
+ 	filesize = ftell(f);
+ 	fseek(f,0,SEEK_SET);
+@@ -54,16 +60,43 @@
+ 
+ FileBlockDevice::~FileBlockDevice()
+ {
++#ifdef _XBOX
++	DeleteCriticalSection(&cacheLock_);
++#endif
+ 	fclose(f);
+ }
+ 
+ bool FileBlockDevice::ReadBlock(int blockNumber, u8 *outPtr) 
+ {
++#ifdef _XBOX
++	if (blockNumber < 0 || (u32)blockNumber >= GetNumBlocks()) {
++		memset(outPtr, 0, SECTOR_BYTES);
++		return false;
++	}
++	EnterCriticalSection(&cacheLock_);
++	if (cacheCount_ == 0 || blockNumber < cacheFirst_ ||
++		blockNumber - cacheFirst_ >= cacheCount_) {
++		cacheFirst_ = blockNumber;
++		cacheCount_ = 0;
++		const u32 remaining = GetNumBlocks() - (u32)blockNumber;
++		const size_t sectors = remaining < CACHE_SECTORS ? remaining : CACHE_SECTORS;
++		if (fseek(f, blockNumber * SECTOR_BYTES, SEEK_SET) == 0)
++			cacheCount_ = (int)fread(cache_, SECTOR_BYTES, sectors, f);
++	}
++	const bool ok = cacheCount_ > 0;
++	if (ok)
++		memcpy(outPtr, cache_ + (blockNumber - cacheFirst_) * SECTOR_BYTES, SECTOR_BYTES);
++	else
++		memset(outPtr, 0, SECTOR_BYTES);
++	LeaveCriticalSection(&cacheLock_);
++	return ok;
++#else
+ 	fseek(f, blockNumber * GetBlockSize(), SEEK_SET);
+ 	if(fread(outPtr, 1, 2048, f) != 2048)
+ 		DEBUG_LOG(LOADER, "Could not read 2048 bytes from block");
+ 
+ 	return true;
++#endif
+ }
+ 
+ // .CSO format
+--- a/Core/FileSystems/BlockDevices.h
++++ b/Core/FileSystems/BlockDevices.h
+@@ -25,6 +25,9 @@
+ 
+ #include "../../Globals.h"
+ #include "Core/ELF/PBPReader.h"
++#ifdef _XBOX
++#include <xtl.h>
++#endif
+ 
+ class BlockDevice
+ {
+@@ -64,6 +67,14 @@
+ private:
+ 	FILE *f;
+ 	size_t filesize;
++#ifdef _XBOX
++	// Read-only ISO window. 32 PSP sectors = 64 KiB per open ISO.
++	enum { CACHE_SECTORS = 32, SECTOR_BYTES = 2048 };
++	u8 cache_[CACHE_SECTORS * SECTOR_BYTES];
++	int cacheFirst_;
++	int cacheCount_;
++	CRITICAL_SECTION cacheLock_;
++#endif
+ };
+ 
+ 
+--- a/Core/HLE/__sceAudio.cpp
++++ b/Core/HLE/__sceAudio.cpp
+@@ -42,7 +42,7 @@
+ int eventAudioUpdate = -1;
+ int eventHostAudioUpdate = -1; 
+ int mixFrequency = 44100;
+-#ifdef _XBOX
++#if defined(_XBOX) && defined(TARASHEH_AUDIO_DIAGNOSTICS)
+ volatile int g_audioDumpTrigger = 0;
+ #endif
+ 
+@@ -424,7 +424,7 @@
+ 		underrun = (int)(sz1 + sz2) / 2;
+ 		VERBOSE_LOG(SCEAUDIO, "Audio out buffer UNDERRUN at %i of %i", underrun, numFrames);
+ 	}
+-#ifdef _XBOX
++#if defined(_XBOX) && defined(TARASHEH_AUDIO_DIAGNOSTICS)
+ 	// TEMP DIAGNOSTIC: capture the PCM sent to XAudio2 into a RAM ring buffer (no I/O in the
+ 	// audio path), then write it once to game:\audio_dump.raw when sustained audio is detected.
+ 	// Native (big-endian) s16 on the 360 — byte-swap on PC to compare with decode_dump.raw.
+--- a/Core/HLE/sceAtrac.cpp
++++ b/Core/HLE/sceAtrac.cpp
+@@ -24,7 +24,7 @@
+ #include "Core/HW/MediaEngine.h"
+ #include "Core/HW/BufferQueue.h"
+ #include "Common/ChunkFile.h"
+-#ifdef _XBOX
++#if defined(_XBOX) && defined(TARASHEH_AUDIO_DIAGNOSTICS)
+ // TEMP DIAGNOSTIC: rotating ring of raw decode output (pre-volume, native BE s16),
+ // the last 15s. Dumped to game:\decode_dump.raw when the shared g_audioDumpTrigger
+ // (raised by __AudioMix) fires, so decode_dump and audio_dump cover the SAME window.
+@@ -641,7 +641,7 @@
+ 							if (avret < 0) {
+ 								ERROR_LOG(ME, "swr_convert: Error while converting %d", avret);
+ 							}
+-#ifdef _XBOX
++#if defined(_XBOX) && defined(TARASHEH_AUDIO_DIAGNOSTICS)
+ 							if (!g_decodeDumpDone) {
+ 								size_t n = (size_t)numSamples * (size_t)atrac->atracOutputChannels;
+ 								const size_t kCap = 44100 * 15 * 2;
+@@ -717,7 +717,7 @@
+ 		Memory::Write_U32(finish, finishFlagAddr);
+ 		Memory::Write_U32(remains, remainAddr);
+ 	}
+-#ifdef _XBOX
++#if defined(_XBOX) && defined(TARASHEH_AUDIO_DIAGNOSTICS)
+ 	if (!g_decodeDumpDone) {
+ 		extern volatile int g_audioDumpTrigger;
+ 		if (g_audioDumpTrigger != 0) {
+--- a/Core/HLE/sceDisplay.cpp
++++ b/Core/HLE/sceDisplay.cpp
+@@ -485,7 +485,13 @@
+ 	}
+ 	// Advance lastFrameTime by a constant amount each frame,
+ 	// but don't let it get too far behind as things can get very jumpy.
++#ifdef _XBOX
++	// Limit catch-up bursts after a slow USB read or expensive render.
++	// Experimental: measure speed and audio continuity on hardware.
++	const double maxFallBehindFrames = 1.5;
++#else
+ 	const double maxFallBehindFrames = 5.5;
++#endif
+ 
+ 	// 3 states of fps limiter
+ 	if (fpsLimiter == FPS_LIMIT_NORMAL) {
+--- a/GPU/Directx9/FramebufferDX9.cpp
++++ b/GPU/Directx9/FramebufferDX9.cpp
+@@ -198,10 +198,55 @@
+ 	u8 * convBuf = NULL;
+ 	D3DLOCKED_RECT rect;
+ 
+-	drawPixelsTex_->LockRect(0, &rect, NULL, D3DLOCK_NOOVERWRITE);
+-
++	if (!framebuf || !drawPixelsTex_ || linesize < 480)
++		return;
++#ifdef _XBOX
++	// A full texture upload must not use NOOVERWRITE: the previous frame may still sample it.
++	if (FAILED(drawPixelsTex_->LockRect(0, &rect, NULL, 0)))
++		return;
++#else
++	if (FAILED(drawPixelsTex_->LockRect(0, &rect, NULL, D3DLOCK_NOOVERWRITE)))
++		return;
++#endif
++	if (!rect.pBits || rect.Pitch < 480 * 4) {
++		drawPixelsTex_->UnlockRect(0);
++		return;
++	}
+ 	convBuf = (u8*)rect.pBits;
+ 
++#ifdef _XBOX
++	// PSP source bytes are little-endian; Xenos A8R8G8B8 uses A,R,G,B bytes.
++	// Like newer PPSSPP, convert each row with one destination pixel per source pixel.
++	for (int y = 0; y < 272; ++y) {
++		const u8 *src = framebuf + (size_t)linesize * y * (pixelFormat == GE_FORMAT_8888 ? 4 : 2);
++		u32 *dst = (u32 *)(convBuf + rect.Pitch * y);
++		for (int x = 0; x < 480; ++x) {
++			if (pixelFormat == GE_FORMAT_8888) {
++				const u8 *s = src + x * 4;
++				dst[x] = ((u32)s[3] << 24) | ((u32)s[0] << 16) | ((u32)s[1] << 8) | s[2];
++				continue;
++			}
++			const u32 c = (u32)src[x * 2] | ((u32)src[x * 2 + 1] << 8);
++			u32 r, g, b, a;
++			switch (pixelFormat) {
++			case GE_FORMAT_565:
++				r = c & 31; g = (c >> 5) & 63; b = (c >> 11) & 31;
++				r = (r << 3) | (r >> 2); g = (g << 2) | (g >> 4); b = (b << 3) | (b >> 2); a = 255;
++				break;
++			case GE_FORMAT_5551:
++				r = c & 31; g = (c >> 5) & 31; b = (c >> 10) & 31;
++				r = (r << 3) | (r >> 2); g = (g << 3) | (g >> 2); b = (b << 3) | (b >> 2); a = (c & 0x8000) ? 255 : 0;
++				break;
++			case GE_FORMAT_4444:
++				r = (c & 15) * 17; g = ((c >> 4) & 15) * 17; b = ((c >> 8) & 15) * 17; a = ((c >> 12) & 15) * 17;
++				break;
++			default:
++				r = g = b = 0; a = 255; break;
++			}
++			dst[x] = (a << 24) | (r << 16) | (g << 8) | b;
++		}
++	}
++#else
+ 	// Final format is ARGB(directx)
+ 
+ 	// TODO: We can just change the texture format and flip some bits around instead of this.
+@@ -238,10 +283,7 @@
+ 					for (int x = 0; x < 480; x++)
+ 					{
+ 						u16_le col = src[x];
+-						dst[x * 4 + 0] = (col >> 12) << 4;
+-						dst[x * 4 + 1] = ((col >> 8) & 0xf) << 4;
+-						dst[x * 4 + 2] = ((col >> 4) & 0xf) << 4;
+-						dst[x * 4 + 3] = (col & 0xf) << 4;
++						ARGB8From4444(col, &dst[x]);
+ 					}
+ 				}
+ 				break;
+@@ -269,6 +311,7 @@
+ 		}
+ 	}
+ 
++#endif
+ 	drawPixelsTex_->UnlockRect(0);
+ 	// D3DXSaveTextureToFile("game:\\cc.png", D3DXIFF_PNG, drawPixelsTex_, NULL);
+ 
+--- a/GPU/Directx9/ShaderManagerDX9.cpp
++++ b/GPU/Directx9/ShaderManagerDX9.cpp
+@@ -627,6 +627,9 @@
+ 
+ 		if (iter->vs == vs && iter->fs == fs) {
+ 			ls = iter->ls;
++			// When no deferred uniforms are dirty, remaining entries need no update.
++			if (shaderSwitchDirty_ == 0)
++				break;
+ 		}
+ 	}
+ 	shaderSwitchDirty_ = 0;
+--- a/Xbox/XboxLauncher.cpp
++++ b/Xbox/XboxLauncher.cpp
+@@ -70,8 +70,15 @@
+ 		if (GetFileAttributes(dir.c_str()) == INVALID_FILE_ATTRIBUTES)
+ 			dir.clear();
+ 	}
+-	if (dir.empty())
++	if (dir.empty()) {
++		const char *roots[] = { "Usb0:\\roms\\psp\\", "Usb1:\\roms\\psp\\", "Usb2:\\roms\\psp\\", "game:\\..\\..\\roms\\psp\\" };
++		for (int i = 0; i < 4; ++i) {
++			DWORD attr = GetFileAttributes(roots[i]);
++			if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
++				return roots[i];
++		}
+ 		return "game:\\";
++	}
+ 	return dir;
+ }
+ 
+@@ -371,6 +378,8 @@
+ XboxLauncher::XboxLauncher()
+ 	: active_(false)
+ 	, wantsSettings_(false)
++	, settingsOpen_(false)
++	, settingsIndex_(0)
+ 	, selectedIndex_(0)
+ 	, scrollOffset_(0)
+ 	, currentTab_(TAB_GAMES)
+@@ -424,6 +433,9 @@
+ 	DebugToFile("=== Init() started ===\n");
+ 	DebugToFile("Init: setting member vars\n");
+ 	wantsSettings_ = false;
++	settingsOpen_ = false;
++	settingsIndex_ = 0;
++	focusRegion_ = FOCUS_GAMES;
+ 	selectedIndex_ = 0;
+ 	scrollOffset_ = 0;
+ 	startTime_ = (float)real_time_now();
+@@ -626,7 +638,17 @@
+ 
+ 	PopulateCurrentDir();
+ 
++	// Release owned texture references before discarding the cache.
++	for (std::map<std::string, IDirect3DTexture9 *>::iterator it = iconCache_.begin();
++	     it != iconCache_.end(); ++it) {
++		if (it->second) it->second->Release();
++	}
+ 	iconCache_.clear();
++	for (std::map<std::string, IDirect3DTexture9 *>::iterator it = posterCache_.begin();
++	     it != posterCache_.end(); ++it) {
++		if (it->second) it->second->Release();
++	}
++	posterCache_.clear();
+ 
+ 	// After scanning, switch to Recent tab if we have recent games
+ 	if (!recentGames_.empty())
+@@ -760,7 +782,7 @@
+ 	// Decode PNG to RGBA using stb_image
+ 	int w = 0, h = 0;
+ 	unsigned char *rgba = NULL;
+-	if (pngLoadPtr(&pngData[0], pngData.size(), &w, &h, &rgba, false) != 1)
++	if (pngData.empty() || pngLoadPtr(&pngData[0], pngData.size(), &w, &h, &rgba, false) != 1)
+ 		return NULL;
+ 	if (!rgba || w <= 0 || h <= 0) {
+ 		free(rgba);
+@@ -804,8 +826,10 @@
+ 		return it->second;
+ 
+ 	IDirect3DTexture9 *tex = LoadGameIcon(gamePath);
+-	if (!tex)
++	if (!tex) {
+ 		tex = unknownTex_;
++		if (tex) tex->AddRef();  // Each cache entry owns one reference.
++	}
+ 	iconCache_[gamePath] = tex;
+ 	return tex;
+ }
+@@ -819,7 +843,7 @@
+ 
+ 	int w = 0, h = 0;
+ 	unsigned char *rgba = NULL;
+-	if (pngLoadPtr(&pngData[0], pngData.size(), &w, &h, &rgba, false) != 1)
++	if (pngData.empty() || pngLoadPtr(&pngData[0], pngData.size(), &w, &h, &rgba, false) != 1)
+ 		return NULL;
+ 	if (!rgba || w <= 0 || h <= 0) {
+ 		free(rgba);
+@@ -1172,6 +1196,8 @@
+ 	DWORD buttons = state.Gamepad.wButtons;
+ 	DWORD pressed = (buttons ^ prevButtons_) & buttons;
+ 	prevButtons_ = buttons;
++	if (settingsOpen_) { UpdateSettings(pressed); return; }
++	if (pressed & XINPUT_GAMEPAD_Y) { settingsOpen_ = true; settingsIndex_ = 0; return; }
+ 
+ 	int count = (currentTab_ == TAB_RECENT) ? (int)recentGames_.size() : (int)allGames_.size();
+ 
+@@ -1215,13 +1241,18 @@
+ 	case FOCUS_TABS:
+ 		if (left && currentTab_ == TAB_GAMES) currentTab_ = TAB_RECENT;
+ 		if (right && currentTab_ == TAB_RECENT) currentTab_ = TAB_GAMES;
+-		if (down) { focusRegion_ = FOCUS_GAMES; selectedIndex_ = 0; scrollOffset_ = 0; }
++		if (down || (pressed & XINPUT_GAMEPAD_A)) {
++			focusRegion_ = count > 0 ? FOCUS_GAMES : FOCUS_RIGHT_PANEL;
++			selectedIndex_ = 0; scrollOffset_ = 0; rightPanelItem_ = 0;
++			return;  // A enters the list; it must not also launch the first entry.
++		}
+ 		break;
+ 
+ 	case FOCUS_GAMES:
+ 		// If no games, redirect to tabs
+ 		if (count <= 0) {
+-			focusRegion_ = FOCUS_TABS;
++			focusRegion_ = FOCUS_RIGHT_PANEL;
++			rightPanelItem_ = 0;
+ 			break;
+ 		}
+ 		if (right) {
+@@ -1280,7 +1311,8 @@
+ 		if (up && rightPanelItem_ > 0) rightPanelItem_--;
+ 		if (down && rightPanelItem_ < 1) rightPanelItem_++;
+ 		if (pressed & XINPUT_GAMEPAD_A) {
+-			if (rightPanelItem_ == 1) { selectedGame_ = ""; active_ = false; } // Exit
++			if (rightPanelItem_ == 0) { settingsOpen_ = true; settingsIndex_ = 0; return; }
++			if (rightPanelItem_ == 1) { selectedGame_ = ""; active_ = false; return; }
+ 		}
+ 		break;
+ 	}
+@@ -1936,10 +1968,10 @@
+ 	DrawRect(btnX, hintTop, btnX + btnW, hintTop + hintH, COL_C0);
+ 
+ 	float hy = hintTop + hintPad;
+-	DrawString("RB LB: Switch Tab", (int)btnX + 10, (int)hy, SCALE_SMALL, COL_TAB_TEXT);
++	DrawString("A: Select / Play", (int)btnX + 10, (int)hy, SCALE_SMALL, COL_TAB_TEXT);
+ 	hy += hintLineH;
+ 
+-	DrawString("RT: Grid/List", (int)btnX + 10, (int)hy, SCALE_SMALL, COL_TAB_TEXT);
++	DrawString("Y: Settings / RT: View", (int)btnX + 10, (int)hy, SCALE_SMALL, COL_TAB_TEXT);
+ 	hy += hintLineH;
+ 
+ 	DrawString("LT+LSB: In Game Menu", (int)btnX + 10, (int)hy, SCALE_SMALL, COL_TAB_TEXT);
+@@ -1959,6 +1991,7 @@
+ 
+ 	DWORD justPressed = (buttons ^ igmPrevButtons_) & buttons;
+ 	igmPrevButtons_ = buttons;
++	if (settingsOpen_) { UpdateSettings(justPressed); return; }
+ 
+ 	// D-pad / stick navigation (simple, no repeat)
+ 	bool up = false, down = false, left = false, right = false;
+@@ -2025,8 +2058,8 @@
+ 				inGameMenuActive_ = false;
+ 				break;
+ 			case 1: // Settings
+-				// TODO: open settings
+-				inGameMenuActive_ = false;
++				settingsOpen_ = true;
++				settingsIndex_ = 0;
+ 				break;
+ 			case 2: // Reset Game
+ 				inGameMenuActive_ = false;
+@@ -2089,6 +2122,7 @@
+ 
+ 	// In-game menu background (same animated style as the main menu)
+ 	RenderAnimatedBackground();
++	if (settingsOpen_) { RenderSettings(); return; }
+ 
+ 	int totalSlots = SaveState::SAVESTATESLOTS; // 5
+ 	float leftX = 100.0f;
+@@ -2208,6 +2242,8 @@
+ 	// Animated background (like Windows PPSSPP)
+ 	RenderAnimatedBackground();
+ 
++	if (settingsOpen_) { RenderSettings(); return; }
++
+ 	// Tab bar
+ 	RenderTabBar();
+ 
+@@ -2216,6 +2252,64 @@
+ 
+ 	// Right panel
+ 	RenderRightPanel();
++}
++
++// Tarasheh settings panel: uses launcher input, not PSP emulated controls.
++void XboxLauncher::UpdateSettings(DWORD pressed) {
++	const int rows = inGameMenuActive_ ? 5 : 7;
++	if (pressed & XINPUT_GAMEPAD_B) { g_Config.Save(); settingsOpen_ = false; return; }
++	if (pressed & XINPUT_GAMEPAD_DPAD_UP) settingsIndex_ = (settingsIndex_ + rows - 1) % rows;
++	if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) settingsIndex_ = (settingsIndex_ + 1) % rows;
++	int delta = (pressed & XINPUT_GAMEPAD_DPAD_LEFT) ? -1 :
++		((pressed & (XINPUT_GAMEPAD_DPAD_RIGHT | XINPUT_GAMEPAD_A)) ? 1 : 0);
++	if (!delta) return;
++	if (settingsIndex_ == rows - 1) {
++		if (pressed & XINPUT_GAMEPAD_A) { g_Config.Save(); settingsOpen_ = false; }
++		return;
++	}
++	// Render settings are changed only in the launcher, before a fresh PSP_Init.
++	if (!inGameMenuActive_ && settingsIndex_ == 4) {
++		g_Config.iRenderingMode = g_Config.iRenderingMode == 1 ? 0 : 1;
++		return;
++	}
++	if (!inGameMenuActive_ && settingsIndex_ == 5) {
++		g_Config.iInternalResolution = g_Config.iInternalResolution == 2 ? 1 : 2;
++		return;
++	}
++	int *value = NULL; int maxValue = 0;
++	switch (settingsIndex_) {
++	case 0: value = &g_Config.iFrameSkip; maxValue = 2; break;
++	case 1: value = &g_Config.iShowFPSCounter; maxValue = 3; break;
++	case 2: value = &g_Config.iBGMVolume; maxValue = 8; break;
++	case 3: value = &g_Config.iSFXVolume; maxValue = 8; break;
++	}
++	if (value) {
++		int next = *value + delta;
++		if (next > maxValue) next = 0;
++		if (next < 0) next = maxValue;
++		*value = next;
++	}
++}
++
++void XboxLauncher::RenderSettings() {
++	const int rows = inGameMenuActive_ ? 5 : 7;
++	const char *labels[] = { "Frame skip", "FPS counter", "Music volume", "Sound volume", "Rendering mode", "Buffered resolution" };
++	int values[] = { g_Config.iFrameSkip, g_Config.iShowFPSCounter, g_Config.iBGMVolume, g_Config.iSFXVolume };
++	DrawRect(180, 90, 1100, 620, COL_C0);
++	DrawString("PPSSPP Settings", 220, 115, SCALE_LARGE, COL_TAB_TEXT);
++	for (int i = 0; i < rows; ++i) {
++		int y = 175 + 50 * i;
++		DrawRect(215, (float)y, 1065, (float)(y + 45), i == settingsIndex_ ? COL_C2 : COL_C0);
++		DrawString(i == rows - 1 ? "Save and return" : labels[i], 240, y + 8, SCALE_LARGE, COL_TAB_TEXT);
++		if (i == rows - 1) continue;
++		char text[48];
++		if (i < 4) sprintf(text, "<  %d  >", values[i]);
++		else if (i == 4) sprintf(text, "%s", g_Config.iRenderingMode == 1 ? "Buffered" : "Fast");
++		else sprintf(text, "%dx PSP", g_Config.iInternalResolution == 2 ? 2 : 1);
++		DrawString(text, 760, y + 8, SCALE_LARGE, COL_TAB_TEXT);
++	}
++	DrawString("A: Select   B: Save/return   D-Pad: Change", 220, 550, SCALE_SMALL, COL_TAB_TEXT);
++	if (!inGameMenuActive_) DrawString("Render options apply on next game launch.", 220, 580, SCALE_SMALL, COL_TAB_TEXT);
+ }
+ 
+ void XboxLauncher::RenderSplash() {
+--- a/Xbox/XboxLauncher.h
++++ b/Xbox/XboxLauncher.h
+@@ -102,6 +102,10 @@
+ 	// State
+ 	bool active_;
+ 	bool wantsSettings_;
++	bool settingsOpen_;
++	int settingsIndex_;
++	void UpdateSettings(DWORD pressed);
++	void RenderSettings();
+ 	bool scanDone_;
+ 	std::string currentDir_;
+ 	std::vector<std::string> searchDirs_;
+--- a/Xbox/XboxMain.cpp
++++ b/Xbox/XboxMain.cpp
+@@ -440,10 +440,13 @@
+ 	// Settings that are always fixed on Xbox, regardless of the ini:
+ 	g_Config.bEnableSound = true;
+ 	g_Config.bLowLatencyAudio = false;
+-	g_Config.iRenderingMode = 0;  // 0 = non-buffered, 1 = buffered (see Config.h)
++	// Low-spec compatibility mode: buffered render at native PSP resolution.
++	// Keep mode 0 as an explicit fallback; reject untested readback modes.
++	if (g_Config.iRenderingMode != 0 && g_Config.iRenderingMode != 1)
++		g_Config.iRenderingMode = 1;
+ 	g_Config.bHardwareTransform = true;
+ 	g_Config.bSoftwareSkinning = false;
+-	g_Config.bFrameSkipUnthrottle = true;  // Fast-forward: skip 7/8 renders while unthrottled
++	g_Config.bFrameSkipUnthrottle = false;  // Stable-play profile.
+ 	g_Config.bSeparateCPUThread = true;    // Offload emu to a dedicated thread (reference build)
+ 	g_Config.bSeparateIOThread = true;     // Offload async I/O to a dedicated thread (reference build)
+ 
+@@ -508,8 +511,10 @@
+ 			coreParameter.startPaused = false;
+ 			coreParameter.printfEmuLog = true;
+ 			coreParameter.headLess = false;
+-			coreParameter.renderWidth = 1280;
+-			coreParameter.renderHeight = 720;
++			// Only buffered targets use independent internal resolution.
++			const int renderScale = g_Config.iInternalResolution == 2 ? 2 : 1;
++			coreParameter.renderWidth = g_Config.iRenderingMode == 1 ? 480 * renderScale : 1280;
++			coreParameter.renderHeight = g_Config.iRenderingMode == 1 ? 272 * renderScale : 720;
+ 			coreParameter.outputWidth = 480*2;
+ 			coreParameter.outputHeight = 272*2;
+ 			coreParameter.pixelWidth = 1280;
+@@ -539,8 +544,10 @@
+ 			coreParam.startPaused = false;
+ 			coreParam.printfEmuLog = true;
+ 			coreParam.headLess = false;
+-			coreParam.renderWidth = 1280;
+-			coreParam.renderHeight = 720;
++			// Only buffered targets use independent internal resolution.
++			const int renderScale = g_Config.iInternalResolution == 2 ? 2 : 1;
++			coreParam.renderWidth = g_Config.iRenderingMode == 1 ? 480 * renderScale : 1280;
++			coreParam.renderHeight = g_Config.iRenderingMode == 1 ? 272 * renderScale : 720;
+ 			coreParam.outputWidth = 480*2;
+ 			coreParam.outputHeight = 272*2;
+ 			coreParam.pixelWidth = 1280;
+@@ -575,7 +582,6 @@
+ 				XboxGetMergedXinputState(igmState);
+ 				DWORD igmButtons = igmState.Gamepad.wButtons;
+ 				BYTE igmLT = igmState.Gamepad.bLeftTrigger;
+-				BYTE igmRT = igmState.Gamepad.bRightTrigger;
+ 
+ 				// In-game menu: LSB (left stick button) + LT.
+ 				bool comboHeld = (igmButtons & XINPUT_GAMEPAD_LEFT_THUMB)
+@@ -589,12 +595,8 @@
+ 					launcher.SetInGameMenuActive(true);
+ 				}
+ 
+-				// Fast forward: LT + RT, matching PPSSPP's fast-forward.
+-				// Unthrottling the emulator (which DoFrameTiming respects) makes
+-				// it run as fast as the CPU can go, and only while held.
+-				bool ffHeld = igmLT > XINPUT_GAMEPAD_TRIGGER_THRESHOLD
+-					&& igmRT > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
+-				PSP_CoreParameter().unthrottle = ffHeld;
++				// Never activate fast-forward from ordinary trigger presses.
++				PSP_CoreParameter().unthrottle = false;
+ 
+ 				if (launcher.IsInGameMenuActive()) {
+ 					launcher.UpdateInGameMenu(igmButtons);
