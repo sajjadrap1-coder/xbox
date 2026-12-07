@@ -25,6 +25,8 @@ static bool compile(const char *source,EShLanguage stage,XsdkXscShader &result,s
     shader.setEnvClient(glslang::EShClientVulkan,glslang::EShTargetVulkan_1_0);
     shader.setEnvTarget(glslang::EShTargetSpv,glslang::EShTargetSpv_1_0);
     shader.setAutoMapBindings(true);shader.setAutoMapLocations(true);
+    shader.setHlslIoMapping(true);
+    shader.setEnvTargetHlslFunctionality1();
     if(!shader.parse(GetDefaultResources(),100,false,messages)){error=shader.getInfoLog();return false;}
     glslang::TProgram program;program.addShader(&shader);
     if(!program.link(messages)){error=program.getInfoLog();return false;}
