@@ -1,0 +1,40 @@
+--- a/Xbox/XboxMain.cpp
++++ b/Xbox/XboxMain.cpp
+@@ -440,7 +440,10 @@
+ 	// Settings that are always fixed on Xbox, regardless of the ini:
+ 	g_Config.bEnableSound = true;
+ 	g_Config.bLowLatencyAudio = false;
+-	g_Config.iRenderingMode = 0;  // 0 = non-buffered, 1 = buffered (see Config.h)
++	// Low-spec compatibility mode: buffered render at native PSP resolution.
++	// Keep mode 0 as an explicit fallback; reject untested readback modes.
++	if (g_Config.iRenderingMode != 0 && g_Config.iRenderingMode != 1)
++		g_Config.iRenderingMode = 1;
+ 	g_Config.bHardwareTransform = true;
+ 	g_Config.bSoftwareSkinning = false;
+ 	g_Config.bFrameSkipUnthrottle = true;  // Fast-forward: skip 7/8 renders while unthrottled
+@@ -508,8 +511,10 @@
+ 			coreParameter.startPaused = false;
+ 			coreParameter.printfEmuLog = true;
+ 			coreParameter.headLess = false;
+-			coreParameter.renderWidth = 1280;
+-			coreParameter.renderHeight = 720;
++			// Only buffered targets use independent internal resolution.
++			const int renderScale = g_Config.iInternalResolution == 2 ? 2 : 1;
++			coreParameter.renderWidth = g_Config.iRenderingMode == 1 ? 480 * renderScale : 1280;
++			coreParameter.renderHeight = g_Config.iRenderingMode == 1 ? 272 * renderScale : 720;
+ 			coreParameter.outputWidth = 480*2;
+ 			coreParameter.outputHeight = 272*2;
+ 			coreParameter.pixelWidth = 1280;
+@@ -539,8 +544,10 @@
+ 			coreParam.startPaused = false;
+ 			coreParam.printfEmuLog = true;
+ 			coreParam.headLess = false;
+-			coreParam.renderWidth = 1280;
+-			coreParam.renderHeight = 720;
++			// Only buffered targets use independent internal resolution.
++			const int renderScale = g_Config.iInternalResolution == 2 ? 2 : 1;
++			coreParam.renderWidth = g_Config.iRenderingMode == 1 ? 480 * renderScale : 1280;
++			coreParam.renderHeight = g_Config.iRenderingMode == 1 ? 272 * renderScale : 720;
+ 			coreParam.outputWidth = 480*2;
+ 			coreParam.outputHeight = 272*2;
+ 			coreParam.pixelWidth = 1280;
