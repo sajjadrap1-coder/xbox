@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include <fstream>
+#include "legacy_hlsl.h"
 GPUgstate gstate;
 GPUStateCache gstate_c;
 GPUStatistics gpuStats;
@@ -39,7 +40,7 @@ int main(int argc,char **argv) {
         DX9::GenerateFragmentShaderDX9(ps);
         std::string base=std::string(argv[1])+"/"+names[i];
         std::ofstream v(base+".vert.hlsl"),p(base+".frag.hlsl");
-        v<<vs;p<<ps;
+        v<<DX9::NormalizeLegacyHLSL(vs,true);p<<DX9::NormalizeLegacyHLSL(ps,false);
         if(!v||!p)return 1;
     }
 }
