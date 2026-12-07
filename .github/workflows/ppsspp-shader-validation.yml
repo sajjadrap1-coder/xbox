@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/ppsspp-shader-validation.yml'
+      - 'Retro/xsdk-port/shader_fixture*'
 permissions:
   contents: read
 jobs:
