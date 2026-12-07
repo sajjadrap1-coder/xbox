@@ -33,3 +33,11 @@ Use the patches against upstream v0.96 with git apply --check before applying. A
 - پچ Settings شامل منوی تنظیمات، دکمه A و Y و بازگشت با B است. فایل اجرایی جدید تولید نشده است.
 
 ابزار تعمیر به‌صورت پیش‌فرض فقط بررسی می‌کند. پس از تهیه بکاپ و بررسی خروجی، گزینه --apply را برای اعمال تغییرات اضافه کنید. فایل بازی، BIOS و XEX جدید در این مخزن منتشر نشده‌اند.
+
+## Additional experimental Xbox-specific optimization
+
+- `ppsspp-v0.96-iso-read-ahead-experimental.patch`: 64 KiB per-open-ISO read-ahead, synchronized with an Xbox critical section; no change to CSO/PBP readers. Sequential I/O can benefit; random I/O must be benchmarked.
+- `ppsspp-v0.96-texture-shader-stability-experimental.patch`: releases owned textures before clearing caches, retains a reference to shared fallback textures, guards empty PNG buffers, and stops linked-shader traversal early only when there are no deferred uniform updates.
+- Both are independent source patches against v0.96. Check patch application, compile and measure on real hardware before deployment. No performance gain or black-screen fix is certified. No clocks, voltage, fan settings or system firmware are changed.
+
+اصلاحات تکمیلی: کش خواندن ISO، مدیریت مالکیت حافظه تصاویر و کاهش جست‌وجوی شیدر. این پچ‌ها هنوز کامپایل و روی کنسول آزمایش نشده‌اند.
