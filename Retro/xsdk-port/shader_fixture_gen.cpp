@@ -11,6 +11,7 @@
 #include <fstream>
 GPUgstate gstate;
 GPUStateCache gstate_c;
+GPUStatistics gpuStats;
 Config g_Config;
 Config::Config() {}
 Config::~Config() {}
