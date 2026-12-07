@@ -89,3 +89,28 @@ s=swap(s,"if (vertexCount == 0)\n\t\treturn;",'''#ifdef TARASHEH_XSDK
 # Existing logs reference PPC emitter types but no proprietary device API in native branch.
 p.write_text(s)
 print("Native TransformPipelineDX9 selected, original DX9 branch preserved")
+
+# Hook the real display event, not a standalone executable.
+p=root/"GPU_DX9.h"
+s=p.read_text()
+s=swap(s,"TransformDrawEngineDX9 transformDraw_;",'''TransformDrawEngineDX9 transformDraw_;
+#ifdef TARASHEH_XSDK
+    uint32_t nativeDisplayAddress_=0x04000000;
+    uint32_t nativeDisplayStride_=512;
+    uint32_t nativeDisplayFormat_=3;
+#endif''')
+p.write_text(s)
+p=root/"GPU_DX9.cpp"
+s=p.read_text()
+s=swap(s,"framebufferManager_.SetDisplayFramebuffer(framebuf, stride, format);",'''#ifdef TARASHEH_XSDK
+    nativeDisplayAddress_=framebuf;nativeDisplayStride_=stride;nativeDisplayFormat_=format;
+#else
+    framebufferManager_.SetDisplayFramebuffer(framebuf, stride, format);
+#endif''')
+s=branch(s,"void DIRECTX9_GPU::CopyDisplayToOutputInternal()","// Maybe should write this in ASM...",'''void DIRECTX9_GPU::CopyDisplayToOutputInternal() {
+    if(!transformDraw_.CopyNativeDisplay(nativeDisplayAddress_,nativeDisplayStride_,nativeDisplayFormat_))
+        ERROR_LOG(G3D,"Native PSP display composition failed");
+    gstate_c.textureChanged=true;
+}''')
+p.write_text(s)
+print("Native display event integrated in GPU_DX9")
