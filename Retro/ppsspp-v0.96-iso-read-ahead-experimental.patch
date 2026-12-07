@@ -1,0 +1,86 @@
+--- a/Core/FileSystems/BlockDevices.cpp
++++ b/Core/FileSystems/BlockDevices.cpp
+@@ -46,7 +46,13 @@
+ 
+ FileBlockDevice::FileBlockDevice(FILE *file)
+ 	: f(file)
+-{
++#ifdef _XBOX
++	, cacheFirst_(-1), cacheCount_(0)
++#endif
++{
++#ifdef _XBOX
++	InitializeCriticalSection(&cacheLock_);
++#endif
+ 	fseek(f,0,SEEK_END);
+ 	filesize = ftell(f);
+ 	fseek(f,0,SEEK_SET);
+@@ -54,16 +60,43 @@
+ 
+ FileBlockDevice::~FileBlockDevice()
+ {
++#ifdef _XBOX
++	DeleteCriticalSection(&cacheLock_);
++#endif
+ 	fclose(f);
+ }
+ 
+ bool FileBlockDevice::ReadBlock(int blockNumber, u8 *outPtr) 
+ {
++#ifdef _XBOX
++	if (blockNumber < 0 || (u32)blockNumber >= GetNumBlocks()) {
++		memset(outPtr, 0, SECTOR_BYTES);
++		return false;
++	}
++	EnterCriticalSection(&cacheLock_);
++	if (cacheCount_ == 0 || blockNumber < cacheFirst_ ||
++		blockNumber - cacheFirst_ >= cacheCount_) {
++		cacheFirst_ = blockNumber;
++		cacheCount_ = 0;
++		const u32 remaining = GetNumBlocks() - (u32)blockNumber;
++		const size_t sectors = remaining < CACHE_SECTORS ? remaining : CACHE_SECTORS;
++		if (fseek(f, blockNumber * SECTOR_BYTES, SEEK_SET) == 0)
++			cacheCount_ = (int)fread(cache_, SECTOR_BYTES, sectors, f);
++	}
++	const bool ok = cacheCount_ > 0;
++	if (ok)
++		memcpy(outPtr, cache_ + (blockNumber - cacheFirst_) * SECTOR_BYTES, SECTOR_BYTES);
++	else
++		memset(outPtr, 0, SECTOR_BYTES);
++	LeaveCriticalSection(&cacheLock_);
++	return ok;
++#else
+ 	fseek(f, blockNumber * GetBlockSize(), SEEK_SET);
+ 	if(fread(outPtr, 1, 2048, f) != 2048)
+ 		DEBUG_LOG(LOADER, "Could not read 2048 bytes from block");
+ 
+ 	return true;
++#endif
+ }
+ 
+ // .CSO format
+--- a/Core/FileSystems/BlockDevices.h
++++ b/Core/FileSystems/BlockDevices.h
+@@ -25,6 +25,9 @@
+ 
+ #include "../../Globals.h"
+ #include "Core/ELF/PBPReader.h"
++#ifdef _XBOX
++#include <xtl.h>
++#endif
+ 
+ class BlockDevice
+ {
+@@ -64,6 +67,14 @@
+ private:
+ 	FILE *f;
+ 	size_t filesize;
++#ifdef _XBOX
++	// Read-only ISO window. 32 PSP sectors = 64 KiB per open ISO.
++	enum { CACHE_SECTORS = 32, SECTOR_BYTES = 2048 };
++	u8 cache_[CACHE_SECTORS * SECTOR_BYTES];
++	int cacheFirst_;
++	int cacheCount_;
++	CRITICAL_SECTION cacheLock_;
++#endif
+ };
