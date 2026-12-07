@@ -1,0 +1,36 @@
+--- a/Xbox/XboxMain.cpp
++++ b/Xbox/XboxMain.cpp
+@@ -443,7 +443,7 @@
+ 	g_Config.iRenderingMode = 0;  // 0 = non-buffered, 1 = buffered (see Config.h)
+ 	g_Config.bHardwareTransform = true;
+ 	g_Config.bSoftwareSkinning = false;
+-	g_Config.bFrameSkipUnthrottle = true;  // Fast-forward: skip 7/8 renders while unthrottled
++	g_Config.bFrameSkipUnthrottle = false;  // Stable-play profile: no automatic fast-forward frame skipping.
+ 	g_Config.bSeparateCPUThread = true;    // Offload emu to a dedicated thread (reference build)
+ 	g_Config.bSeparateIOThread = true;     // Offload async I/O to a dedicated thread (reference build)
+ 
+@@ -575,7 +575,6 @@
+ 				XboxGetMergedXinputState(igmState);
+ 				DWORD igmButtons = igmState.Gamepad.wButtons;
+ 				BYTE igmLT = igmState.Gamepad.bLeftTrigger;
+-				BYTE igmRT = igmState.Gamepad.bRightTrigger;
+ 
+ 				// In-game menu: LSB (left stick button) + LT.
+ 				bool comboHeld = (igmButtons & XINPUT_GAMEPAD_LEFT_THUMB)
+@@ -589,12 +588,10 @@
+ 					launcher.SetInGameMenuActive(true);
+ 				}
+ 
+-				// Fast forward: LT + RT, matching PPSSPP's fast-forward.
+-				// Unthrottling the emulator (which DoFrameTiming respects) makes
+-				// it run as fast as the CPU can go, and only while held.
+-				bool ffHeld = igmLT > XINPUT_GAMEPAD_TRIGGER_THRESHOLD
+-					&& igmRT > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
+-				PSP_CoreParameter().unthrottle = ffHeld;
++				// Stable-play profile: ordinary trigger combinations must not
++				// silently activate fast-forward or skip seven of eight frames.
++				// Keep the native PSP speed limiter enabled during gameplay.
++				PSP_CoreParameter().unthrottle = false;
+ 
+ 				if (launcher.IsInGameMenuActive()) {
+ 					launcher.UpdateInGameMenu(igmButtons);
