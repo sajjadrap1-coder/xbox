@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "render_bridge_xsdk.h"
+#include "uniform_state_xsdk.h"
 #include "GPU/Directx9/VertexShaderGeneratorDX9.h"
 #include "GPU/Directx9/PixelShaderGeneratorDX9.h"
 #include <cstring>
@@ -42,7 +43,8 @@ bool NativeRenderBridge::draw(int prim,uint32_t vertType,bool hwTransform,
     if(!it->second.failure.empty()){error=it->second.failure;return false;}
     if(!ApplyNativeDrawState(prim,tw,th,rx,ry,rw,rh,lw,lh)){error="unsupported or empty GE draw state";return false;}
     if(!it->second.pair->bind()){error="shader pair not ready";return false;}
-    std::map<std::string,std::vector<float>> values[2];
+    NativeUniformValues values[2];
+    if(!CollectGEUniforms(values[0],values[1])){error="cannot collect PSP GE uniforms";return false;}
     for(uint32_t i=0;i<uniformCount;i++){
         const auto &u=uniforms[i];
         if(!u.name||!u.registerData||!u.registers||u.registers>256){error="invalid uniform data";return false;}
