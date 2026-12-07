@@ -1,0 +1,59 @@
+name: Validate original PPSSPP shader variants
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ppsspp-shader-validation.yml'
+permissions:
+  contents: read
+jobs:
+  shader-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned sources and host shader compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y glslang-tools
+          git clone --depth 1 --branch v0.96 https://github.com/zzikozz/ppsspp-360.git "$RUNNER_TEMP/ppsspp"
+          git -C "$RUNNER_TEMP/ppsspp" submodule update --init native
+          git clone https://github.com/xenosworks/xsdk.git "$HOME/xsdk"
+          git -C "$HOME/xsdk" checkout --detach 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+      - name: Generate HLSL using actual PSP code
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/shader-validation"
+          cd "$RUNNER_TEMP/ppsspp"
+          g++ -std=gnu++11 -O2 -DNDEBUG -I. -ICommon -Inative -Inative/ext/glew "$GITHUB_WORKSPACE/Retro/xsdk-port/shader_fixture_gen.cpp" GPU/Directx9/VertexShaderGeneratorDX9.cpp GPU/Directx9/PixelShaderGeneratorDX9.cpp -o "$RUNNER_TEMP/gen-shaders"
+          "$RUNNER_TEMP/gen-shaders" "$GITHUB_WORKSPACE/shader-validation"
+      - name: Build host xost compiler
+        run: |
+          make -C "$HOME/xsdk" -j"$(nproc)" build/host/libxsc.so
+          gcc -std=c17 -O2 -I"$HOME/xsdk/include" Retro/xsdk-port/shader_fixture_xsc.c -L"$HOME/xsdk/build/host" -Wl,-rpath,"$HOME/xsdk/build/host" -lxsc -o "$RUNNER_TEMP/xsc-shader"
+      - name: Validate each real shader through both compiler stages
+        shell: bash
+        run: |
+          cd shader-validation
+          printf 'Shader\tHLSL_to_SPIRV\tSPIRV_to_Xenos\n' > results.tsv
+          for f in *.hlsl; do
+            stage=${f%.hlsl}
+            stage=${stage##*.}
+            if glslangValidator -D -V -S "$stage" -e main --hlsl-dx9-compatible --auto-map-bindings --auto-map-locations "$f" -o "$f.spv" >"$f.glslang.log" 2>&1; then
+              if "$RUNNER_TEMP/xsc-shader" "$f.spv" > "$f.xsc.log" 2>&1; then
+                printf '%s\tPASS\tPASS\n' "$f" >> results.tsv
+              else
+                printf '%s\tPASS\tFAIL\n' "$f" >> results.tsv
+              fi
+            else
+              printf '%s\tFAIL\tNOT_RUN\n' "$f" >> results.tsv
+            fi
+          done
+          cat results.tsv
+          if grep -q FAIL results.tsv; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-ppsspp-shader-validation
+          path: shader-validation/
+          if-no-files-found: warn
+          retention-days: 7
