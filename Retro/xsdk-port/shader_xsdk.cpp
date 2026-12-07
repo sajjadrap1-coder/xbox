@@ -75,7 +75,8 @@ bool NativeShaderPair::destroy(uint32_t timeout){
     if((vs_.microcode||ps_.microcode)&&!NT_SUCCESS(xsdk_gpu_wait(xsdk_gpu_fence(),timeout)))return false;
     if(vs_.microcode)xsdk_shader_free(&vs_);
     if(ps_.microcode)xsdk_shader_free(&ps_);
-    if(vcOwned_)xsdk_xsc_free(&vc_);if(pcOwned_)xsdk_xsc_free(&pc_);
+    if(vcOwned_)xsdk_xsc_free(&vc_);
+    if(pcOwned_)xsdk_xsc_free(&pc_);
     vs_={};ps_={};vc_={};pc_={};ready_=vcOwned_=pcOwned_=false;return true;
 }
 }
