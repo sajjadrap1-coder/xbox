@@ -1,0 +1,62 @@
+--- a/Xbox/XboxLauncher.cpp
++++ b/Xbox/XboxLauncher.cpp
+@@ -626,7 +626,17 @@
+ 
+ 	PopulateCurrentDir();
+ 
++	// Release owned texture references before discarding the cache.
++	for (std::map<std::string, IDirect3DTexture9 *>::iterator it = iconCache_.begin();
++	     it != iconCache_.end(); ++it) {
++		if (it->second) it->second->Release();
++	}
+ 	iconCache_.clear();
++	for (std::map<std::string, IDirect3DTexture9 *>::iterator it = posterCache_.begin();
++	     it != posterCache_.end(); ++it) {
++		if (it->second) it->second->Release();
++	}
++	posterCache_.clear();
+ 
+ 	// After scanning, switch to Recent tab if we have recent games
+ 	if (!recentGames_.empty())
+@@ -760,7 +770,7 @@
+ 	// Decode PNG to RGBA using stb_image
+ 	int w = 0, h = 0;
+ 	unsigned char *rgba = NULL;
+-	if (pngLoadPtr(&pngData[0], pngData.size(), &w, &h, &rgba, false) != 1)
++	if (pngData.empty() || pngLoadPtr(&pngData[0], pngData.size(), &w, &h, &rgba, false) != 1)
+ 		return NULL;
+ 	if (!rgba || w <= 0 || h <= 0) {
+ 		free(rgba);
+@@ -804,8 +814,10 @@
+ 		return it->second;
+ 
+ 	IDirect3DTexture9 *tex = LoadGameIcon(gamePath);
+-	if (!tex)
++	if (!tex) {
+ 		tex = unknownTex_;
++		if (tex) tex->AddRef();  // Each cache entry owns one reference.
++	}
+ 	iconCache_[gamePath] = tex;
+ 	return tex;
+ }
+@@ -819,7 +831,7 @@
+ 
+ 	int w = 0, h = 0;
+ 	unsigned char *rgba = NULL;
+-	if (pngLoadPtr(&pngData[0], pngData.size(), &w, &h, &rgba, false) != 1)
++	if (pngData.empty() || pngLoadPtr(&pngData[0], pngData.size(), &w, &h, &rgba, false) != 1)
+ 		return NULL;
+ 	if (!rgba || w <= 0 || h <= 0) {
+ 		free(rgba);
+--- a/GPU/Directx9/ShaderManagerDX9.cpp
++++ b/GPU/Directx9/ShaderManagerDX9.cpp
+@@ -627,6 +627,9 @@
+ 
+ 		if (iter->vs == vs && iter->fs == fs) {
+ 			ls = iter->ls;
++			// When no deferred uniforms are dirty, remaining entries need no update.
++			if (shaderSwitchDirty_ == 0)
++				break;
+ 		}
+ 	}
+ 	shaderSwitchDirty_ = 0;
