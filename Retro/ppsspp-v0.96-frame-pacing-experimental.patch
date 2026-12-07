@@ -1,0 +1,16 @@
+--- a/Core/HLE/sceDisplay.cpp
++++ b/Core/HLE/sceDisplay.cpp
+@@ -485,7 +485,13 @@
+ 	}
+ 	// Advance lastFrameTime by a constant amount each frame,
+ 	// but don't let it get too far behind as things can get very jumpy.
++#ifdef _XBOX
++	// Limit catch-up bursts after a slow USB read or expensive render.
++	// Experimental: measure speed and audio continuity on hardware.
++	const double maxFallBehindFrames = 1.5;
++#else
+ 	const double maxFallBehindFrames = 5.5;
++#endif
+ 
+ 	// 3 states of fps limiter
+ 	if (fpsLimiter == FPS_LIMIT_NORMAL) {
