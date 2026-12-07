@@ -63,6 +63,18 @@ jobs:
               p=Path(name)
               p.write_text('#ifdef TARASHEH_XSDK\n#include "'+inc+'"\n#else\n'+p.read_text()+'\n#endif\n')
           PY
+      - name: Connect native frame lifecycle and build texture upload
+        run: |
+          cd "$RUNNER_TEMP/ppsspp/GPU/Directx9/helper"
+          cp "$GITHUB_WORKSPACE/Retro/xsdk-port/"{global_xsdk.h,global_xsdk.cpp,texture_xsdk.h,texture_xsdk.cpp} .
+          python3 - <<'PY'
+          from pathlib import Path
+          for name, inc in [('global.h','global_xsdk.h'), ('global.cpp','global_xsdk.cpp')]:
+              p=Path(name)
+              p.write_text('#ifdef TARASHEH_XSDK\n#include "'+inc+'"\n#else\n'+p.read_text()+'\n#endif\n')
+          PY
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -Wall -Wextra -Werror -I"$HOME/xsdk/include" -c texture_xsdk.cpp -o "$GITHUB_WORKSPACE/build-diagnostics/texture-native.o"
+          file "$GITHUB_WORKSPACE/build-diagnostics/texture-native.o"
       - name: Cross compile actual patched emulator source files
         shell: bash
         run: |
