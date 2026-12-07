@@ -105,4 +105,8 @@ float fbo_texture_u_scale(FBO *f) {
     return f?float(f->native.width())/float(f->native.physicalWidth()):0.0f;
 }
 uint32_t fbo_state_generation(){return generation;}
+bool fbo_active_size(uint32_t &w,uint32_t &h){
+    if(!ready||!active)return false;
+    w=active->native.width();h=active->native.height();return w&&h;
+}
 }
