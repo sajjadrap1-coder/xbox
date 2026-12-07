@@ -45,6 +45,10 @@ jobs:
         run: |
           "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -Wall -DTARASHEH_XSDK -D_XBOX -DPPC -DBIG_ENDIAN -DNDEBUG -I"$HOME/xsdk/include" -I"$RUNNER_TEMP/ppsspp" -I"$RUNNER_TEMP/ppsspp/Common" -I"$RUNNER_TEMP/ppsspp/native" -c Retro/xsdk-port/render_bridge_xsdk.cpp -o build-shaders/render_bridge_xsdk.o
           file build-shaders/render_bridge_xsdk.o
+      - name: Compile native decoded vertex layout
+        run: |
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" -std=gnu++17 -O2 -Wall -DTARASHEH_XSDK -D_XBOX -DPPC -DBIG_ENDIAN -DNDEBUG -I"$HOME/xsdk/include" -I"$RUNNER_TEMP/ppsspp" -I"$RUNNER_TEMP/ppsspp/Common" -I"$RUNNER_TEMP/ppsspp/native" -c Retro/xsdk-port/vertex_layout_xsdk.cpp -o build-shaders/vertex_layout_xsdk.o
+          file build-shaders/vertex_layout_xsdk.o
       - name: Build native HLSL compiler libraries
         run: |
           make -C "$HOME/xsdk" -j"$(nproc)" samples SAMPLES=hello
