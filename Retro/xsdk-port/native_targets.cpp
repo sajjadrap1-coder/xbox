@@ -19,16 +19,20 @@ bool NativeTargets::prepare(uint32_t &tw,uint32_t &th,float &rx,float &ry,float 
     if(!stride||!w||!h||w>512||h>512||fmt>3||
        uint64_t(addr)+uint64_t(stride)*h*pixelBytes(fmt)>Memory::VRAM_SIZE)return false;
     Target *target=nullptr;
+    FBO *sharedDepth=nullptr;
     for(auto &t:targets_){
         if(t.address==addr&&t.stride==stride&&t.format==fmt&&t.depth==depth&&t.depthStride==zs&&t.w==w&&t.h==h){target=&t;break;}
         if(intersects(addr,stride*h*pixelBytes(fmt),t.address,t.stride*t.h*pixelBytes(t.format)))return false;
-        // Shared depth is not implemented yet; do not corrupt a different target.
-        if(zs&&t.depthStride&&intersects(depth,zs*h*2,t.depth,t.depthStride*t.h*2))return false;
+        // Share only the same depth address, stride and surface geometry.
+        if(zs&&t.depthStride&&intersects(depth,zs*h*2,t.depth,t.depthStride*t.h*2)){
+            if(depth!=t.depth||zs!=t.depthStride||w!=t.w||h!=t.h)return false;
+            sharedDepth=t.fbo;
+        }
     }
     if(!target){
         if(targets_.size()>=8)return false;
         static const FBOColorDepth formats[]={FBO_565,FBO_5551,FBO_4444,FBO_8888};
-        FBO *f=fbo_create(w,h,1,true,formats[fmt]);
+        FBO *f=fbo_create(w,h,1,true,formats[fmt],sharedDepth);
         if(!f)return false;
         targets_.push_back({addr,depth,stride,zs,fmt,w,h,f});
         target=&targets_.back();
